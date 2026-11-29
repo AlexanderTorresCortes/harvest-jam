@@ -1951,11 +1951,61 @@ PostgreSQL (localhost:5432 · BD "TBD")
         <div class="callout callout--blue">
           <strong>Estrategia de transaccionalidad e idempotencia:</strong>
           El registro de <code>etl.corridas</code> se inserta <em>antes</em> de abrir la transacción principal para que,
-          si ocurre una excepción, el bloque <code>catch</code> ejecute <code>ROLLBACK</code> sobre los datos limpios y
+          si ocurre una excepción, el bloque <code>catch</code> ejecute <code>rollback</code> sobre los datos limpios y
           actualice la corrida a <code>estado = 'error'</code> con <code>detalle_error</code>. En modo <code>completo</code>,
-          la carga ejecuta <code>BEGIN → TRUNCATE TABLE etl.parametros_producto, etl.venta_limpia, etl.resumen_producto → INSERT (por lotes de 250) → COMMIT</code>.
+          la carga ejecuta <code>begin → truncate table etl.parametros_producto, etl.venta_limpia, etl.resumen_producto → insert (por lotes de 250) → commit</code>.
           En modo <code>prueba</code>, procesa <code>datosPrueba.js</code> y <strong>solo inserta</strong> en
           <code>etl.corridas</code>, <code>etl.cambios</code> y <code>etl.rechazos</code> sin tocar las tablas limpias.
+        </div>
+
+        <h3>¿Qué pasa si hay un espacio, minúsculas o un problema? (Guía detallada del ETL)</h3>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Situación / problema</th>
+                <th>Regla</th>
+                <th>Cómo responde el ETL y ejemplo en minúsculas</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Espacios extra o al inicio/final</strong></td>
+                <td><code>l1</code></td>
+                <td><code>limpiarTexto()</code> colapsa espacios con <code>.trim().replace(/\s+/g, ' ')</code> y <code>normalizarCodigo()</code> recorta espacios antes de parsear (<code>"  cebolla  blanca " → "Cebolla blanca"</code>, <code>" 5000 " → 5000</code>).</td>
+              </tr>
+              <tr>
+                <td><strong>Mayúsculas y minúsculas mezcladas</strong></td>
+                <td><code>l1–l3</code></td>
+                <td><code>normalizarCategoria()</code> y <code>normalizarUnidad()</code> convierten todo a minúsculas (<code>.toLowerCase()</code>) y homologan alias (<code>"FRUTAS" → "fruta"</code>, <code>"KG" → "kilogramo"</code>, <code>"PZA" → "pieza"</code>).</td>
+              </tr>
+              <tr>
+                <td><strong>Comas decimales o fechas DD/MM/YYYY</strong></td>
+                <td><code>l2</code></td>
+                <td><code>normalizarNumero()</code> reemplaza <code>","</code> por <code>"."</code> (<code>"12,5" → 12.5</code>); <code>normalizarFecha()</code> convierte <code>01/11/2026 → 2026-11-01</code>.</td>
+              </tr>
+              <tr>
+                <td><strong>Campos vacíos o CSV ausente</strong></td>
+                <td><code>l2 / i1</code></td>
+                <td>Categoría vacía → <code>"sin_clasificar"</code>; <code>dias_entrega</code> vacío → imputa <code>2</code> días (<code>entrega_imputada = true</code>). Si falta el archivo CSV, <code>leerCsvExterno()</code> retorna <code>[]</code> y se aplican datos de <code>fruteria.*</code> o estándares seguros (<code>10 / 7 / 2</code>).</td>
+              </tr>
+              <tr>
+                <td><strong>Registros duplicados o datos imposibles</strong></td>
+                <td><code>l4 / v1–v4</code></td>
+                <td>Duplicados conservan el más reciente (CSV) o la primera línea por <code>(folio_v, codigo)</code>. Códigos inexistentes, negativos, ceros o fechas futuras van a cuarentena en <code>etl.rechazos</code> sin contaminar <code>etl.resumen_producto</code>.</td>
+              </tr>
+              <tr>
+                <td><strong>Formato del archivo CSV</strong></td>
+                <td>Formato CSV</td>
+                <td>Un encabezado como <code>" CODIGO "</code> se reconoce como <code>codigo</code>. Un separador incorrecto, una columna faltante o una comilla abierta detienen la corrida. Revisa el archivo y el motivo en <code>etl.corridas.detalle_error</code>, corrige el CSV y vuelve a ejecutarlo.</td>
+              </tr>
+              <tr>
+                <td><strong>Error de BD o corte a mitad de carga</strong></td>
+                <td><code>rollback</code></td>
+                <td>La transacción se revierte con <code>rollback</code> y la última carga sigue disponible. El proceso registra <code>estado = 'error'</code> si dispone de conexión.</td>
+              </tr>
+            </tbody>
+          </table>
         </div>
       </article>
 
@@ -1991,14 +2041,14 @@ PostgreSQL (localhost:5432 · BD "TBD")
               <tr>
                 <td><strong>1</strong></td>
                 <td>Sesión / CLI</td>
-                <td><code>INSERT INTO etl.corridas ... RETURNING id</code> (fuera de <code>BEGIN</code>)</td>
+                <td><code>insert into etl.corridas ... returning id</code> (antes de <code>begin</code>)</td>
                 <td><code>etl.corridas</code></td>
-                <td>Genera <code>corrida_id</code> en estado <code>'en_curso'</code> para garantizar registro aunque haya <code>ROLLBACK</code>.</td>
+                <td>Genera <code>corrida_id</code> con estado <code>'en_curso'</code>. El registro se conserva tras un <code>rollback</code>.</td>
               </tr>
               <tr>
                 <td><strong>2</strong></td>
                 <td><code>fruteria.producto</code><br /><code>fruteria.producto_proveedor</code><br /><code>fruteria.proveedor</code></td>
-                <td><code>SELECT</code> de solo lectura trayendo <code>p.stock_minimo AS stock_minimo_bd</code>, <code>p.vida_util_dias AS vida_util_bd</code> y el primer proveedor con <code>pp.dias_entrega AS dias_entrega_bd</code></td>
+                <td><code>select</code> de solo lectura con <code>p.stock_minimo as stock_minimo_bd</code>, <code>p.vida_util_dias as vida_util_bd</code> y el primer proveedor con <code>pp.dias_entrega as dias_entrega_bd</code></td>
                 <td>En memoria (<code>catalogoPorCodigo</code>, <code>codigosValidos</code>)</td>
                 <td>Llave: <code>codigo</code>. Define el universo válido para <code>V1</code> y aporta los parámetros reales editados en <code>/productos</code>.</td>
               </tr>
@@ -2025,15 +2075,15 @@ PostgreSQL (localhost:5432 · BD "TBD")
               </tr>
               <tr>
                 <td><strong>6</strong></td>
-                <td>Transacción <code>BEGIN</code></td>
-                <td><code>TRUNCATE TABLE etl.parametros_producto, etl.venta_limpia, etl.resumen_producto</code> + <code>INSERT</code> (ventas en lotes de <code>250</code>)</td>
+                <td>Transacción <code>begin</code></td>
+                <td><code>truncate table etl.parametros_producto, etl.venta_limpia, etl.resumen_producto</code> y luego <code>insert</code> (ventas en lotes de <code>250</code>)</td>
                 <td><code>etl.parametros_producto</code><br /><code>etl.venta_limpia</code><br /><code>etl.resumen_producto</code></td>
                 <td>Reconstrucción idempotente: PK <code>codigo</code> en parámetros/resumen y PK compuesta <code>(folio_v, codigo)</code> en ventas limpias.</td>
               </tr>
               <tr>
                 <td><strong>7</strong></td>
                 <td><code>cambios[]</code> + <code>rechazos[]</code> + evento <code>LD-01</code></td>
-                <td><code>insertarCambiosYRechazos()</code> + <code>UPDATE etl.corridas SET estado = ...</code> + <code>COMMIT</code></td>
+                <td><code>insertarCambiosYRechazos()</code>, <code>update etl.corridas set estado = ...</code> y <code>commit</code></td>
                 <td><code>etl.cambios</code><br /><code>etl.rechazos</code><br /><code>etl.corridas</code></td>
                 <td>FK <code>corrida_id</code> con <code>ON DELETE CASCADE</code>. Alimenta <code>/etl</code> (calendario <code>/api/etl/dias</code>, filtro por fecha/corrida y fichas legibles en español).</td>
               </tr>
@@ -2156,11 +2206,18 @@ Pantalla /productos (edita stock_minimo, vida_util_dias y dias_entrega por prove
         </div>
 
         <ol class="clean" start="4">
-          <li><strong>Cálculo de cantidad sugerida con tope de merma:</strong> solo aplica a prioridades <code>critica</code>, <code>alta</code> y <code>media</code>:
-            <code>min(demanda × (entrega + coberturaObjetivo) − existencia, demanda × vidaUtil − existencia)</code>, con redondeo comercial (múltiplos de <code>0.5</code> para <code>kilogramo</code>/<code>litro</code> y <code>Math.ceil</code> para piezas/manojos).</li>
+          <li><strong>Cálculo de cantidad sugerida con tope de merma.</strong> Aplica a prioridades <code>critica</code>, <code>alta</code> y <code>media</code>. El sistema redondea el pedido hacia arriba y el tope por vida útil hacia abajo a pasos de <code>0.5</code> para <code>kilogramo</code> y <code>litro</code> y de <code>1</code> para las demás unidades. Sugiere el menor de los dos valores.</li>
           <li><strong>Orden determinista:</strong> ordena por jerarquía de prioridad → mayor <code>puntaje</code> → desempate por <code>codigo</code> ascendente (mismo insumo = misma salida siempre).</li>
           <li><strong>Restricción presupuestal y explicabilidad:</strong> asigna costos en orden de prioridad hasta agotar <code>presupuesto</code>, marca los excedentes con <code>enPresupuesto = false</code> y genera una cadena explicativa auditable (<code>construirExplicacion()</code>).</li>
         </ol>
+
+        <p style="margin-top: 12px;">
+          En <code>/decisiones</code> cambia los pesos de urgencia, demanda, margen y brecha para recalcular el orden dentro de cada prioridad.
+          La vista rápida muestra hasta cinco compras sugeridas y permite alternar entre productos por sacar y productos más vendidos.
+          En <strong>Ofertas por caducidad</strong> revisa el importe recuperable y abre <strong>Detalles</strong> para conocer el cálculo.
+          La alerta usa vida útil y ritmo de venta. La fecha se comprueba en el lote.
+          <code>/reportes</code> muestra el importe vendido, la ganancia bruta estimada, los productos que más ingresaron hoy y el stock bajo.
+        </p>
 
         <p style="margin-top: 12px;">
           <strong>Comparador de escenarios (<code>escenarios.js</code>):</strong> evalúa en paralelo los 4 supuestos
@@ -2670,9 +2727,9 @@ Pantalla /productos (edita stock_minimo, vida_util_dias y dias_entrega por prove
         <details class="qa" open>
           <summary>¿Cómo garantizan que el ETL no duplique datos si se ejecuta varias veces?</summary>
           <div class="qa__body">
-            El ETL aplica <strong>reconstrucción idempotente dentro de una transacción ACID</strong> (<code>BEGIN ... COMMIT</code>) en <code>server/src/etl/ejecutar.js</code>.
-            Primero vacía las tablas limpias (<code>TRUNCATE TABLE etl.parametros_producto, etl.venta_limpia, etl.resumen_producto</code>) y luego inserta el resultado recién depurado (con <code>Map</code> de deduplicación <code>L4</code> previo).
-            Si ocurre cualquier fallo a mitad de la carga, PostgreSQL ejecuta <code>ROLLBACK</code> y las tablas limpias quedan intactas como en la última corrida exitosa.
+            El ETL reconstruye las tablas limpias dentro de una transacción en <code>server/src/etl/ejecutar.js</code>.
+            La secuencia es <code>begin</code>, <code>truncate table etl.parametros_producto, etl.venta_limpia, etl.resumen_producto</code>, inserción de datos depurados y <code>commit</code>.
+            Si hay un fallo a mitad de la carga, <code>rollback</code> conserva el resultado de la última corrida exitosa.
           </div>
         </details>
 
@@ -2698,7 +2755,7 @@ Pantalla /productos (edita stock_minimo, vida_util_dias y dias_entrega por prove
           <summary>¿Dónde se configuran los pesos del modelo DSS y cómo se asegura trazabilidad?</summary>
           <div class="qa__body">
             Los pesos (<code>0.40</code> urgencia, <code>0.25</code> demanda, <code>0.20</code> margen, <code>0.15</code> brecha) y umbrales (ventana 28 d, colchón 3 d, cobertura objetivo 7 d, mínimo 5 días con ventas) viven versionados en la tabla <code>etl.dss_parametros</code> (<code>version = 'v1'</code>).
-            Cuando un usuario guarda una decisión (<code>POST /api/dss/guardar-corrida</code>), <code>etl.dss_corridas</code> referencia esa versión exacta y guarda el escenario, el presupuesto y el desglose <code>jsonb</code> de cada producto en <code>etl.dss_recomendaciones</code>.
+            <code>etl.dss_corridas</code> guarda el escenario y los supuestos efectivos, incluidos los cuatro pesos y la cobertura objetivo. <strong>Cargar en simulador</strong> recupera esos valores y calcula una recomendación con el corte ETL vigente. El detalle original se conserva en <code>etl.dss_recomendaciones</code>.
           </div>
         </details>
 

@@ -44,8 +44,15 @@ El ETL tiene solo **2 modos de ejecución**:
 2. **Modo `prueba` (para la demostración):** Procesa un pequeño paquete de **datos sucios e inválidos inventados a propósito** (por ejemplo, una cantidad negativa o una fecha del futuro) sin tocar las tablas reales ni ensuciar los indicadores. Solo guarda lo que pasó en la bitácora y en cuarentena para verlo en pantalla.
    > **Cómo explicarlo en la defensa:** *"El modo de prueba nos permite demostrar en vivo cómo el ETL limpia un dato sucio y rechaza un dato inválido sin alterar los datos reales del negocio."*
 
+### Cómo seguir un registro del CSV a Decisiones
+
+1. El ETL lee el catálogo, los proveedores y los renglones vendidos en `fruteria` junto con los CSV de `datos-externos/`. Para el stock mínimo, la vida útil y el plazo de entrega toma primero el dato capturado en el sistema, después el CSV validado y al final el valor de respaldo.
+2. La transformación convierte `" 5000"` a `5000`, `"  manzana   ROJA "` a `"Manzana roja"` y `"12,5"` a `12.5`. Cuando falla la validación, cuarentena registra el dato original y el primer motivo que impidió cargarlo.
+3. `etl.venta_limpia` recibe el detalle válido y `etl.resumen_producto` agrega las ventas y los indicadores por producto. La ventana de 28 días termina en la venta limpia más reciente. Decisiones toma ese resumen y vuelve a calcular los resultados al cambiar un escenario o un criterio.
+
 ### ¿Por qué es reproducible (idempotente)?
-Porque dentro de una transacción de PostgreSQL (`BEGIN ... COMMIT`), el ETL reemplaza el contenido de las tablas limpias (`TRUNCATE` + `INSERT`) con el resultado recién calculado. Si algo falla a la mitad, PostgreSQL hace `ROLLBACK` y deja todo como estaba. Si lo corres 2 o 10 veces seguidas, el resultado es idéntico.
+
+El ETL abre una transacción con `begin`, reemplaza las filas de análisis con `truncate` e `insert` y confirma con `commit`. Un fallo durante la carga activa `rollback` y conserva el último resultado confirmado. Con las mismas entradas se obtienen las mismas cifras y claves. Cada ejecución tiene su propia fecha y registro en bitácora.
 
 > **Cómo explicarlo en la defensa:** *"Usamos una transacción que reemplaza las tablas limpias en bloque; por eso correr el ETL dos veces produce exactamente las mismas cifras y cero duplicados."*
 
@@ -75,7 +82,7 @@ En la **misma base de datos PostgreSQL** de Harvest JAM se agrega el esquema `et
 | Tabla | Qué guarda | Para qué sirve |
 |---|---|---|
 | **`etl.dss_parametros`** | Versión `v1` de umbrales y pesos (`40/25/20/15 %`) | Mantener los criterios del modelo versionados y auditables |
-| **`etl.dss_corridas`** | Cabecera de cada "foto de decisión" guardada en `/decisiones` | Guardar escenario, factor de demanda, retraso, presupuesto y totales |
+| **`etl.dss_corridas`** | Cabecera de cada "foto de decisión" guardada en `/decisiones` | Guardar escenario, pesos efectivos, cobertura objetivo, demanda, retraso, presupuesto y totales |
 | **`etl.dss_recomendaciones`** | Detalle por producto de cada foto DSS | Guardar prioridad, puntaje, cantidad sugerida, costo, explicación y `desglose jsonb` |
 
 > **Cómo explicarlo en la defensa:** *"No hicimos un modelo dimensional complejo con llaves artificiales; dejamos tablas limpias con los mismos códigos de producto del POS y tablas de trazabilidad para que cualquiera pueda leerlas y entender de dónde sale cada número."*
@@ -109,7 +116,40 @@ En la **misma base de datos PostgreSQL** de Harvest JAM se agrega el esquema `et
 | **`V3`** | **Precio y rangos válidos** | Si el precio de venta es `<= 0`, `vida_util_dias` está fuera de `1..60` días (ej. `0`) o `dias_entrega` fuera de `0..30` días (ej. `400`). |
 | **`V4`** | **Fecha válida** | Si la fecha está vacía, mal escrita (`"fecha-mala"`) o está en el futuro (`2099-05-01`). |
 
-> **Cómo explicarlo en la defensa:** *"Tenemos 4 reglas de limpieza (`L1–L4`) para formato y duplicados, 1 regla de imputación transparente (`I1`) para entregas vacías y 4 reglas de validación (`V1–V4`) para mandar datos imposibles a cuarentena."*
+> **Cómo explicarlo en la defensa:** *"Tenemos 4 reglas de limpieza (`l1–l4`) para formato y duplicados, 1 regla de imputación transparente (`i1`) para entregas vacías y 4 reglas de validación (`v1–v4`) para mandar datos imposibles a cuarentena."*
+
+### 5.1 Guía rápida de contingencias: ¿qué pasa si hay un espacio, minúsculas o un problema?
+
+En Bitácora ETL elige una corrida y filtra **Limpiados**, **Imputados** o **Rechazados**. El detalle muestra el dato original, el valor obtenido y la regla. Los encabezados CSV se leen en minúsculas y los nombres se muestran con mayúscula inicial.
+
+| Situación o problema | Regla | Qué hace el ETL automáticamente | Ejemplo (`antes -> después`) |
+|---|---|---|---|
+| **Espacios al inicio, al final o dobles** | `l1` | `limpiarTexto()` usa `.trim().replace(/\s+/g, ' ')` y `normalizarCodigo()` recorta espacios antes de validar dígitos. | `"  cebolla   blanca " -> "Cebolla blanca"` · `" 5000 " -> 5000` |
+| **Mayúsculas / minúsculas mezcladas** | `l1` / `l2` / `l3` | `normalizarCategoria()` y `normalizarUnidad()` convierten a minúsculas (`.toLowerCase()`) y buscan en el diccionario de alias; los nombres quedan en formato oración. | `"FRUTAS" -> "fruta"` · `"KG" -> "kilogramo"` · `"PZA" -> "pieza"` |
+| **Números con coma decimal** | `l2` | `normalizarNumero()` sustituye `,` por `.` antes de convertir a número. | Escribe `"12,5"` entre comillas en un CSV separado por comas. |
+| **Fechas en formato DD/MM/YYYY** | `l2` | `normalizarFecha()` detecta `dd/mm/yyyy` o `yyyy-mm-dd` y homologa a ISO. | `"01/11/2026" -> "2026-11-01"` |
+| **Ceros a la izquierda en códigos** | `l1` | `normalizarCodigo()` convierte a entero positivo (`parseInt(..., 10)`). | `"05001" -> 5001` |
+| **Campo vacío en `categoria` o `dias_entrega`** | `l2` / `i1` | Si falta categoría asigna `"sin_clasificar"`. Si falta `dias_entrega`, imputa `2 días` y marca `entrega_imputada = true`. | `dias_entrega: "" -> 2 días (imputado)` |
+| **Archivo CSV ausente o vacío** | Respaldo | `leerCsvExterno()` devuelve `[]` sin lanzar error; el sistema usa los valores del catálogo `fruteria.*` o el estándar seguro (`10`, `7`, `2`). | Sin CSV -> `stock_minimo: 10`, `vida_util: 7`, `entrega: 2` |
+| **Encabezado con espacios o mayúsculas** | Formato CSV | Recorta los espacios exteriores y pasa los nombres de columna a minúsculas. | `" CODIGO "` se reconoce como `codigo`. |
+| **Separador incorrecto, columna faltante o comilla abierta** | Formato CSV | La corrida registra el archivo y el error. Las tablas limpias conservan la carga anterior. | Exporta un CSV UTF-8 separado por comas, con un registro por renglón. Corrige el encabezado o el renglón indicado y ejecuta de nuevo. |
+| **Fila duplicada en CSV o venta** | `l4` | En CSV conserva el registro con `fecha_actualizacion` más reciente; en ventas descarta renglones repetidos con la misma llave `(folio_v, codigo)`. | Dos filas para `5023` -> conserva la más reciente |
+| **Dato imposible (negativo, 0, futuro, código fantasma)** | `v1–v4` | Se detiene esa fila, se guarda el objeto original en `etl.rechazos` (cuarentena) y se registra `tipo = 'RECHAZADO'` en `etl.cambios`. | `cantidad: -4` o `codigo: 9999` -> cuarentena |
+| **Fallo de BD o error a mitad de la carga** | Atomicidad | PostgreSQL revierte la transacción. El proceso registra `estado = 'error'` cuando dispone de conexión para actualizar la bitácora. | Comprueba la conexión, consulta `detalle_error` y vuelve a ejecutar la corrida. |
+
+```sql
+-- ejemplo en minúsculas de consulta de diagnóstico sobre la última corrida:
+select id, modo, estado, filas_leidas, filas_limpiadas, filas_imputadas,
+       filas_cargadas, filas_rechazadas, detalle_error
+from etl.corridas
+order by id desc
+limit 5;
+
+-- revisar qué registros entraron a cuarentena y por qué regla:
+select entidad, fuente, clave, regla, motivo
+from etl.rechazos
+where corrida_id = (select max(id) from etl.corridas);
+```
 
 ---
 
@@ -130,13 +170,13 @@ En la **misma base de datos PostgreSQL** de Harvest JAM se agrega el esquema `et
 ### Ejemplo 2 · Dato inválido que SE RECHAZA (Cuarentena)
 - **Entrada (Antes):**
   ```json
-  { "folio_v": 99901, "fecha": "2099-05-01", "codigo": 5104, "cantidad": -4, "precio_unitario": 30 }
+  { "folio_v": 99002, "fecha": "2026-11-10T11:00:00", "codigo": 5023, "cantidad": "-4", "precio_unitario": "23" }
   ```
-- **Qué hace el ETL:** Falla **`V2`** (cantidad `-4 <= 0`) y **`V4`** (fecha futura `2099-05-01`).
+- **Qué hace el ETL** La regla `V2` detecta la cantidad negativa y rechaza la fila. El folio `99004` del lote de prueba ilustra el rechazo `V4` por fecha futura.
 - **Resultado (Después):**
   - **NO entra** a `etl.venta_limpia` (no altera ningún indicador).
   - Se guarda el JSON original en `etl.rechazos`.
-  - Aparece en `/etl` con etiqueta roja **`Rechazado`** y motivo claro: *"Cantidad menor o igual a cero y fecha futura"*.
+  - Aparece en `/etl` como **Rechazado** con el motivo de cantidad inválida.
 
 ---
 
@@ -189,6 +229,11 @@ Reutiliza el mismo diseño y componentes de [Auditoria.jsx](../client/src/pagina
 
 ---
 
-## 9. Cómo se conecta este ETL con el Módulo de Decisión
+## 9. Cómo se conecta este ETL con el Módulo de Decisión y Reportes
 
-Una vez que el ETL termina, deja lista y actualizada la tabla **`etl.resumen_producto`** con las **variables limpias** (`existencia`, `precio_c`, `precio_v`, `categoria`, `proveedor_principal`) y los **indicadores ya calculados** (`demanda_diaria`, `dias_cobertura`, `rotacion`, `margen_pct` y el aviso `datos_suficientes`). El módulo de apoyo a decisiones (la pantalla `/decisiones`) **lee directamente de `etl.resumen_producto`** —nunca de datos sucios ni de los registros rechazados— para calcular la prioridad de reabastecimiento de cada fruta o verdura, explicar por qué recomienda comprarla primero y permitir al usuario comparar escenarios (por ejemplo, demanda normal vs. demanda `+20 %` o presupuesto limitado) sabiendo que toda cifra proviene de una corrida trazable del ETL.
+Una vez que el ETL termina, deja lista y actualizada la tabla **`etl.resumen_producto`** con las **variables limpias** (`existencia`, `precio_c`, `precio_v`, `categoria`, `proveedor_principal`) y los **indicadores ya calculados** (`demanda_diaria`, `dias_cobertura`, `rotacion`, `margen_pct` y el aviso `datos_suficientes`). El módulo de apoyo a decisiones (la pantalla `/decisiones`) **lee directamente de `etl.resumen_producto`** —nunca de datos sucios ni de los registros rechazados— para:
+
+1. Mostrar los **5 indicadores** y permitir ajustar en vivo los pesos de los **4 criterios** (`urgencia`, `demanda`, `margen`, `brecha`) para comprobar cómo cambian el puntaje y el orden de compra.
+2. Entregar una **vista rápida Top 5** de lo que urge comprar y lo más vendido o por sacar (útil en catálogos de 20+ productos).
+3. Presentar **ofertas por fecha de caducidad** resumidas en lo recuperable sin pérdida, lo que está a punto de caducar y un botón directo de **Detalles**.
+4. Alimentar junto con las ventas del día las vistas rápidas de **`/reportes`** (dinero ganado hoy, lo más vendido hoy y semáforo por colores de productos por acabarse).

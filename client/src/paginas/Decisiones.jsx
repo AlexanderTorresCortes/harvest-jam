@@ -1,9 +1,9 @@
 // Módulo de Apoyo a Decisiones (DSS): Priorización de reabastecimiento y escenarios.
 import { useEffect, useMemo, useState } from 'react';
 import {
-  LuBookmarkCheck, LuChevronDown, LuCircleAlert, LuCircleCheck, LuCircleHelp, LuClock, LuCompass, LuDownload,
-  LuEye, LuFilter, LuHistory, LuHourglass, LuInfo, LuPackagePlus, LuPrinter, LuRefreshCw, LuRotateCcw, LuShieldAlert,
-  LuShoppingCart, LuSlidersHorizontal, LuTag, LuTrendingUp, LuTriangleAlert, LuTruck, LuWallet, LuX,
+  LuArrowUpRight, LuBookmarkCheck, LuChevronDown, LuCircleAlert, LuCircleCheck, LuCircleHelp, LuClock, LuCompass,
+  LuDownload, LuEye, LuFilter, LuHistory, LuHourglass, LuInfo, LuPackagePlus, LuPrinter, LuRefreshCw, LuRotateCcw,
+  LuShieldAlert, LuShoppingCart, LuSlidersHorizontal, LuTag, LuTrendingUp, LuTriangleAlert, LuTruck, LuWallet, LuX,
 } from 'react-icons/lu';
 import { api } from '../api.js';
 import { useSesion } from '../auth.jsx';
@@ -14,7 +14,7 @@ import {
   Boton, Buscador, CabeceraPagina, Campo, Cargando, Insignia, MensajeError, Paginacion, Panel, Segmentado, Vacio,
 } from '../componentes/ui.jsx';
 import { abreviaturaUnidad, cantidad, fecha, fechaHora, moneda, monedaRedonda, numero, porcentaje } from '../formato.js';
-import { useApi } from '../hooks.js';
+import { useApi, useRetardo } from '../hooks.js';
 import { Link } from '../router.jsx';
 
 const PRIORIDAD_META = {
@@ -95,7 +95,7 @@ const VEREDICTO_META = {
   },
 };
 
-function ModalPorQue({ item, parametros, fechaCorte, puedeComprar, alCerrar }) {
+function ModalPorQue({ item, parametros, fechaCorte, puedeComprar, alCerrar, alAplicarOferta, aplicandoOferta }) {
   const veredicto = item ? (VEREDICTO_META[item.prioridad] ?? VEREDICTO_META.baja) : null;
   const ventana = parametros?.ventanaDias ?? 28;
   const minDias = parametros?.minDiasVentas ?? 5;
@@ -106,16 +106,21 @@ function ModalPorQue({ item, parametros, fechaCorte, puedeComprar, alCerrar }) {
     <Modal
       abierto={Boolean(item)}
       alCerrar={alCerrar}
-      titulo={item ? `¿Por qué? · ${item.descripcion}` : ''}
+      titulo={item ? `${item.liquidacion ? 'Detalles de oferta' : '¿Por qué?'} · ${item.descripcion}` : ''}
       descripcion={item ? `Código ${item.codigo} · Proveedor: ${item.proveedorPrincipal} · Corte ${fechaCorte ? fecha(fechaCorte) : '—'}` : undefined}
       ancho="grande"
       pie={
         <>
           {item && item.cantidadSugerida > 0 && puedeComprar && (
-            <Link to="/compras/nueva" className="boton boton--secundario boton--normal modal__accion-izq">
+            <Link to={`/compras/nueva?producto=${item.codigo}`} className="boton boton--secundario boton--normal modal__accion-izq">
               <LuPackagePlus className="boton__icono" aria-hidden="true" />
               Ir a registrar compra
             </Link>
+          )}
+          {item?.liquidacion && alAplicarOferta && (
+            <Boton variante="secundario" icono={LuTag} cargando={aplicandoOferta} onClick={() => alAplicarOferta(item)}>
+              Aplicar oferta de {moneda(item.liquidacion.precioSugerido)}
+            </Boton>
           )}
           <Boton variante="primario" onClick={alCerrar}>Entendido</Boton>
         </>
@@ -248,7 +253,7 @@ function ModalPorQue({ item, parametros, fechaCorte, puedeComprar, alCerrar }) {
                     {item.liquidacion.gananciaUnitaria > 0
                       ? `aún deja +${moneda(item.liquidacion.gananciaUnitaria)} por ${unidadCorta}`
                       : 'exacto al costo, sin pérdida'})
-                    {' '}para recuperar <strong>{moneda(item.liquidacion.recuperacionEstimada)}</strong>.
+                    {' '}para recuperar hasta <strong>{moneda(item.liquidacion.recuperacionEstimada)}</strong> si vendes todo ese excedente.
                   </span>
                 </li>
               )}
@@ -264,9 +269,19 @@ function ModalPorQue({ item, parametros, fechaCorte, puedeComprar, alCerrar }) {
             <div><dt>Existencia</dt><dd>{cantidad(item.existencia, item.unidadMedida)}</dd></div>
             <div><dt>Stock mínimo</dt><dd>{cantidad(item.stockMinimo, item.unidadMedida)}</dd></div>
             <div><dt>Venta diaria</dt><dd>{item.demandaDiaria.toFixed(2)} {abreviaturaUnidad(item.unidadMedida)}/día</dd></div>
-            <div><dt>Alcanza para</dt><dd>{item.diasCobertura !== null ? diasRedondeados(item.diasCobertura, { capital: true }) : 'Sin ventas'}</dd></div>
+            <div><dt>Cobertura</dt><dd>{item.diasCobertura !== null ? diasRedondeados(item.diasCobertura, { capital: true }) : 'Sin ventas'}</dd></div>
+            <div><dt>Rotación en {ventana} días</dt><dd>{item.existencia > 0 ? `${numero(item.rotacion, 2)} veces` : 'Sin stock'}</dd></div>
+            <div>
+              <dt>Brecha al mínimo</dt>
+              <dd>
+                {item.brechaMinimo < 0
+                  ? `Faltan ${cantidad(-item.brechaMinimo, item.unidadMedida)}`
+                  : `${cantidad(item.brechaMinimo, item.unidadMedida)} sobre el mínimo`}
+              </dd>
+            </div>
             <div><dt>Plazo de entrega</dt><dd>{item.diasEntregaEfectivos} {item.diasEntregaEfectivos === 1 ? 'día' : 'días'}</dd></div>
-            <div><dt>Colchón de entrega</dt><dd>{margenRedondeado(item.margenEntrega)}</dd></div>
+            <div><dt>Margen de entrega</dt><dd>{margenRedondeado(item.margenEntrega)}</dd></div>
+            <div><dt>Riesgo de merma</dt><dd>{item.riesgoMerma ? 'Cobertura supera la vida útil' : item.datosSuficientes ? 'Sin excedente estimado' : 'Datos insuficientes'}</dd></div>
             <div><dt>Vida útil</dt><dd>{item.vidaUtilDias} días</dd></div>
             <div><dt>Ganancia</dt><dd>{porcentaje(item.margenPct, 1)}</dd></div>
           </dl>
@@ -274,7 +289,7 @@ function ModalPorQue({ item, parametros, fechaCorte, puedeComprar, alCerrar }) {
           {item.desglose && parametros && (
             <div className="dss-desglose">
               <div className="dss-desglose__cabecera">
-                <h3 className="subtitulo">Cómo se calculó la prioridad</h3>
+                <h3 className="subtitulo">Cómo se calculó el puntaje</h3>
                 <span className="texto-3" style={{ fontSize: '0.75rem' }}>
                   Cada factor se califica del 0 al 100 según su importancia
                 </span>
@@ -868,6 +883,12 @@ function ModalFotoDss({ fotoId, resumenActual, alCerrar, alAplicarParametros }) 
               <span className="dss-foto-stat__diff numeros">
                 {foto.presupuesto !== null ? `Presupuesto: ${monedaRedonda(foto.presupuesto)}` : 'Sin tope de presupuesto'}
               </span>
+              {foto.supuestos && (
+                <span className="dss-foto-stat__diff numeros">
+                  {CRITERIOS.map(({ clave, nombre }) => `${nombre} ${porcentaje(foto.supuestos.pesos[clave] * 100, 1)}`).join(' · ')}
+                  {' · '}Cobertura objetivo {foto.supuestos.coberturaObjetivo} d
+                </span>
+              )}
             </div>
           </div>
 
@@ -899,7 +920,7 @@ function ModalFotoDss({ fotoId, resumenActual, alCerrar, alAplicarParametros }) 
                     <span className="dss-foto-producto__nombre">{r.descripcion}</span>
                     <span className="dss-foto-producto__meta">
                       #{r.codigo}
-                      {r.puntaje !== null ? ` · urgencia ${Math.round(r.puntaje)}/100` : ''}
+                      {r.puntaje !== null ? ` · puntaje ${numero(r.puntaje, 2)}/100` : ''}
                       {!r.enPresupuesto && r.cantidadSugerida > 0 ? ' · fuera de presupuesto' : ''}
                     </span>
                   </div>
@@ -930,18 +951,89 @@ function ModalFotoDss({ fotoId, resumenActual, alCerrar, alAplicarParametros }) 
   );
 }
 
-const NIVEL_LIQ_TONO = {
-  remate: 'critico',
-  rapida: 'aviso',
-  suave: 'info',
+const NIVEL_LIQ_META = {
+  remate: { etiqueta: 'Revisar caducidad primero', tono: 'critico' },
+  rapida: { etiqueta: 'Riesgo medio', tono: 'aviso' },
+  suave: { etiqueta: 'Exceso leve', tono: 'info' },
 };
+
+const CRITERIOS_DEFECTO = { urgencia: 40, demanda: 25, margen: 20, brecha: 15 };
+
+const CRITERIOS = [
+  { clave: 'urgencia', nombre: 'Urgencia', parametro: 'pesoUrgencia', desc: 'Existencia frente al plazo del proveedor' },
+  { clave: 'demanda', nombre: 'Demanda', parametro: 'pesoDemanda', desc: 'Ritmo de venta diaria' },
+  { clave: 'margen', nombre: 'Margen', parametro: 'pesoMargen', desc: 'Ganancia bruta por producto' },
+  { clave: 'brecha', nombre: 'Brecha', parametro: 'pesoBrecha', desc: 'Faltante por debajo del mínimo' },
+];
+
+const PRESETS_CRITERIOS = [
+  { id: 'base', etiqueta: 'Restaurar pesos base', pesos: null },
+  { id: 'urgencia', etiqueta: 'Evitar desabasto', pesos: { urgencia: 65, demanda: 15, margen: 10, brecha: 10 } },
+  { id: 'demanda', etiqueta: 'Más vendidos', pesos: { urgencia: 20, demanda: 55, margen: 15, brecha: 10 } },
+  { id: 'margen', etiqueta: 'Mayor ganancia', pesos: { urgencia: 20, demanda: 20, margen: 50, brecha: 10 } },
+];
+
+const pesosAPuntos = (pesos) => Object.fromEntries(
+  CRITERIOS.map(({ clave }) => [clave, pesos[clave] * 100]),
+);
+
+function ControlesCriterios({ pesos, pesosEfectivos, alCambiarPeso, alAplicarPreset }) {
+  return (
+    <div className="dss-criterios-box">
+      <div className="dss-criterios-box__top">
+        <div>
+          <span className="dss-parametros__titulo" style={{ marginBottom: 2 }}>
+            <LuSlidersHorizontal aria-hidden="true" />
+            <span>Prueba de los 4 criterios de decisión</span>
+          </span>
+          <p className="texto-3" style={{ fontSize: '0.76rem' }}>
+            Cambia los pesos para recalcular el orden dentro de cada prioridad. Pesos efectivos sobre 100 %.
+          </p>
+        </div>
+        <div className="dss-criterios-presets">
+          {PRESETS_CRITERIOS.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              className="dss-esc-pill"
+              onClick={() => alAplicarPreset(p.pesos)}
+            >
+              {p.etiqueta}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      <div className="dss-criterios-grid">
+        {CRITERIOS.map((c) => {
+          const pctReal = porcentaje(pesosEfectivos[c.clave] * 100, 1);
+          return (
+            <label key={c.clave} className="dss-criterio-card">
+              <div className="dss-criterio-card__cab">
+                <span className="dss-criterio-card__nombre">{c.nombre}</span>
+                <strong className="dss-criterio-card__pct numeros">{pctReal}</strong>
+              </div>
+              <input
+                type="range"
+                min="0"
+                max="100"
+                step="any"
+                aria-label={`Peso de ${c.nombre.toLowerCase()}`}
+                value={pesos[c.clave]}
+                onChange={(e) => alCambiarPeso(c.clave, Number(e.target.value))}
+              />
+              <span className="dss-criterio-card__desc">{c.desc}</span>
+            </label>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 function PanelLiquidacionMerma({
   recomendaciones,
-  puedeEditarPrecio,
   preciosAplicados,
-  aplicandoCodigo,
-  alAplicarPrecio,
   alAbrirDetalle,
 }) {
   const [nivelFiltro, setNivelFiltro] = useState('todos');
@@ -955,7 +1047,7 @@ function PanelLiquidacionMerma({
   const enMerma = useMemo(
     () => recomendaciones
       .filter((r) => r.liquidacion)
-      .sort((a, b) => b.liquidacion.capitalEnRiesgo - a.liquidacion.capitalEnRiesgo || b.liquidacion.excesoDias - a.liquidacion.excesoDias),
+      .sort((a, b) => b.liquidacion.ratioExceso - a.liquidacion.ratioExceso || b.liquidacion.capitalEnRiesgo - a.liquidacion.capitalEnRiesgo),
     [recomendaciones],
   );
 
@@ -966,10 +1058,6 @@ function PanelLiquidacionMerma({
     suave: enMerma.filter((r) => r.liquidacion.nivel === 'suave').length,
   }), [enMerma]);
 
-  const capitalRiesgo = useMemo(
-    () => enMerma.reduce((s, r) => s + r.liquidacion.capitalEnRiesgo, 0),
-    [enMerma],
-  );
   const recuperable = useMemo(
     () => enMerma.reduce((s, r) => s + r.liquidacion.recuperacionEstimada, 0),
     [enMerma],
@@ -990,11 +1078,10 @@ function PanelLiquidacionMerma({
   if (!enMerma.length) {
     return (
       <Panel
-        titulo="Plan de liquidación para evitar merma (sin perder dinero)"
-        descripcion="Cuando algún producto rebase su vida útil aparecerá aquí con su precio sugerido para moverlo sin pérdida."
+        titulo="Ofertas por riesgo de caducidad"
       >
-        <Vacio icono={LuCircleCheck} titulo="Ningún producto está en riesgo de merma">
-          Toda tu mercancía perecedera está dentro de su vida útil bajo el escenario actual.
+        <Vacio icono={LuCircleCheck} titulo="Sin excedentes detectados en este escenario">
+          El cálculo compara cobertura de stock y vida útil estimada.
         </Vacio>
       </Panel>
     );
@@ -1002,15 +1089,15 @@ function PanelLiquidacionMerma({
 
   return (
     <Panel
-      titulo="Plan de liquidación para evitar merma (sin perder dinero)"
-      descripcion="Cuando un producto rebasa su vida útil, el sistema calcula automáticamente a qué precio conviene rebajarlo o rematarlo sin bajar jamás de su costo de compra."
+      titulo="Ofertas por riesgo de caducidad"
+      descripcion="Estimación según vida útil y ventas. Comprueba la fecha del lote antes de aplicar una oferta."
       acciones={
         <div className="dss-liq-resumen-chips">
           <span className="dss-liq-chip dss-liq-chip--peligro numeros">
-            Riesgo si caduca: <strong>{monedaRedonda(capitalRiesgo)}</strong>
+            Revisar primero <strong>{numero(conteos.remate)}</strong>
           </span>
           <span className="dss-liq-chip dss-liq-chip--ok numeros">
-            Recuperable sin pérdida: <strong>{monedaRedonda(recuperable)}</strong>
+            Recuperable estimado <strong>{moneda(recuperable)}</strong>
           </span>
         </div>
       }
@@ -1022,12 +1109,12 @@ function PanelLiquidacionMerma({
           etiqueta="Buscar producto por liquidar"
           placeholder="Buscar producto o código…"
         />
-        <div className="dss-foto-tabs" role="tablist" aria-label="Filtrar por tipo de rebaja">
+        <div className="dss-foto-tabs" role="tablist" aria-label="Filtrar por urgencia de caducidad">
           {[
             { id: 'todos', etiqueta: `Todos (${conteos.todos})` },
-            { id: 'remate', etiqueta: `Remate al costo (${conteos.remate})` },
-            { id: 'rapida', etiqueta: `Oferta rápida (${conteos.rapida})` },
-            { id: 'suave', etiqueta: `Promoción suave (${conteos.suave})` },
+            { id: 'remate', etiqueta: `Revisar primero (${conteos.remate})` },
+            { id: 'rapida', etiqueta: `Riesgo medio (${conteos.rapida})` },
+            { id: 'suave', etiqueta: `Exceso leve (${conteos.suave})` },
           ].map((t) => (
             <button
               key={t.id}
@@ -1048,8 +1135,7 @@ function PanelLiquidacionMerma({
           <div className="dss-liq-grid dss-stagger">
             {paginados.map((r) => {
             const l = r.liquidacion;
-            const precioYaAplicado = preciosAplicados[r.codigo];
-            const yaIgualAlSugerido = Math.abs((precioYaAplicado ?? l.precioActual) - l.precioSugerido) < 0.01;
+            const metaNivel = NIVEL_LIQ_META[l.nivel] ?? NIVEL_LIQ_META.rapida;
             const unidadCorta = abreviaturaUnidad(r.unidadMedida, 1);
 
             return (
@@ -1058,67 +1144,32 @@ function PanelLiquidacionMerma({
                   <div className="dss-liq-card__identidad">
                     <h3 className="dss-liq-card__nombre">{r.descripcion}</h3>
                     <span className="dss-liq-card__meta">
-                      #{r.codigo} · Stock {cantidad(r.existencia, r.unidadMedida)} · dura {diasRedondeados(r.diasCobertura, { corto: true })} vs vida {r.vidaUtilDias} d
+                      Vida útil: <strong>{r.vidaUtilDias} d</strong> · Stock dura {diasRedondeados(r.diasCobertura, { corto: true })}
                     </span>
                   </div>
-                  <Insignia tono={NIVEL_LIQ_TONO[l.nivel] ?? 'aviso'} icono={false}>
-                    {l.etiqueta}
+                  <Insignia tono={metaNivel.tono} icono={false}>
+                    {metaNivel.etiqueta}
                   </Insignia>
                 </div>
 
-                <div className="dss-liq-precio-caja">
+                <div className="dss-liq-precio-caja dss-liq-precio-caja--compacta">
                   <div className="dss-liq-precio-flujo">
-                    <span className="dss-liq-precio-antes numeros">{moneda(l.precioActual)}</span>
-                    <span className="dss-liq-precio-flecha" aria-hidden="true">→</span>
+                    <span className="texto-3">Precio sugerido</span>
                     <strong className="dss-liq-precio-nuevo numeros">{moneda(l.precioSugerido)}</strong>
                     <span className="dss-liq-precio-unidad">/ {unidadCorta}</span>
-                    {l.descuentoPct > 0 && (
-                      <span className="dss-liq-descuento numeros">−{l.descuentoPct} %</span>
-                    )}
                   </div>
-                  <p className="dss-liq-garantia numeros">
-                    Costo: <strong>{moneda(l.precioCosto)}</strong> ·{' '}
-                    {l.gananciaUnitaria > 0
-                      ? <>Conserva <strong>+{moneda(l.gananciaUnitaria)}/{unidadCorta}</strong> de ganancia</>
-                      : <strong>Exacto al costo (cero pérdida)</strong>}
-                  </p>
-                </div>
-
-                <div className="dss-liq-metricas">
-                  <div>
-                    <span>Excedente en riesgo</span>
-                    <strong className="numeros">{cantidad(l.unidadesEnRiesgo, r.unidadMedida)}</strong>
-                  </div>
-                  <div>
-                    <span>Si caduca pierdes</span>
-                    <strong className="numeros" style={{ color: 'var(--danger-text)' }}>{moneda(l.capitalEnRiesgo)}</strong>
-                  </div>
-                  <div>
-                    <span>Recuperas vendiendo</span>
-                    <strong className="numeros" style={{ color: 'var(--success-text)' }}>{moneda(l.recuperacionEstimada)}</strong>
+                  <div className="dss-liq-recuperable-fila numeros">
+                    <span>Recuperable ({cantidad(l.unidadesEnRiesgo, r.unidadMedida)})</span>
+                    <strong>{moneda(l.recuperacionEstimada)}</strong>
                   </div>
                 </div>
 
                 <div className="dss-liq-acciones">
-                  <Boton variante="fantasma" talla="chico" icono={LuCircleHelp} onClick={() => alAbrirDetalle(r)}>
-                    Ver análisis
+                  <Boton variante="secundario" talla="chico" icono={LuEye} aria-label={`Detalles de ${r.descripcion}`} onClick={() => alAbrirDetalle(r)}>
+                    Detalles
                   </Boton>
-                  {puedeEditarPrecio && (
-                    yaIgualAlSugerido ? (
-                      <span className="dss-liq-aplicado">
-                        <LuCircleCheck aria-hidden="true" /> Precio aplicado ({moneda(l.precioSugerido)})
-                      </span>
-                    ) : (
-                      <Boton
-                        variante="primario"
-                        talla="chico"
-                        icono={LuTag}
-                        cargando={aplicandoCodigo === r.codigo}
-                        onClick={() => alAplicarPrecio(r)}
-                      >
-                        Aplicar {moneda(l.precioSugerido)}
-                      </Boton>
-                    )
+                  {preciosAplicados[r.codigo] === l.precioSugerido && (
+                    <span className="dss-liq-aplicado"><LuCircleCheck aria-hidden="true" /> Precio aplicado</span>
                   )}
                 </div>
               </article>
@@ -1144,16 +1195,19 @@ export default function Decisiones() {
   const { puede } = useSesion();
   const { avisar, confirmar } = useDialogos();
 
-  // Parámetros del escenario activo
+  // Parámetros del escenario activo y los 4 criterios de decisión
   const [escenarioActivo, setEscenarioActivo] = useState('base');
   const [factorDemanda, setFactorDemanda] = useState(1.0);
   const [extraEntrega, setExtraEntrega] = useState(0);
-  const [coberturaObjetivo, setCoberturaObjetivo] = useState(7);
+  const [coberturaObjetivo, setCoberturaObjetivo] = useState(null);
   const [presupuesto, setPresupuesto] = useState('');
+  const [pesos, setPesos] = useState(null);
+  const pesosSolicitud = useRetardo(pesos, 180);
 
   // Vista activa del espacio de trabajo y controles plegables
   const [seccionActiva, setSeccionActiva] = useState('comprar');
   const [mostrarAjustesRapidos, setMostrarAjustesRapidos] = useState(false);
+  const [modoRapidoSalida, setModoRapidoSalida] = useState('sacar'); // 'sacar' | 'vendidos'
 
   // Filtros de tabla, KPI desplegado y foto seleccionada
   const [kpiActivo, setKpiActivo] = useState(null);
@@ -1172,7 +1226,7 @@ export default function Decisiones() {
     if (!l) return;
     const ok = await confirmar({
       titulo: `¿Cambiar precio de ${r.descripcion} a ${moneda(l.precioSugerido)}?`,
-      mensaje: `Pasará de ${moneda(l.precioActual)} a ${moneda(l.precioSugerido)} (${l.etiqueta}). Su costo es ${moneda(l.precioCosto)}, así que no pierdes dinero y se actualizará de inmediato en el Punto de Venta y el catálogo.`,
+      mensaje: `Confirma la fecha y el estado del lote. El precio general de ${r.descripcion} en caja cambiará de ${moneda(l.precioActual)} a ${moneda(l.precioSugerido)}.`,
       accion: `Aplicar ${moneda(l.precioSugerido)}`,
       cancelar: 'Cancelar',
     });
@@ -1180,18 +1234,11 @@ export default function Decisiones() {
 
     setAplicandoCodigo(r.codigo);
     try {
-      const actual = await api.get(`/productos/${r.codigo}`);
-      await api.put(`/productos/${r.codigo}`, {
-        descripcion: actual.descripcion,
-        categoria: actual.categoria,
-        unidadMedida: actual.unidadMedida,
-        existencia: actual.existencia,
-        precioCompra: actual.precioCompra,
+      const aplicado = await api.patch(`/productos/${r.codigo}/precio-oferta`, {
+        precioActual: l.precioActual,
         precioVenta: l.precioSugerido,
-        stockMinimo: actual.stockMinimo,
-        vidaUtilDias: actual.vidaUtilDias,
       });
-      setPreciosAplicados((prev) => ({ ...prev, [r.codigo]: l.precioSugerido }));
+      setPreciosAplicados((prev) => ({ ...prev, [r.codigo]: aplicado.precioVenta }));
       avisar(`Precio de ${r.descripcion} actualizado a ${moneda(l.precioSugerido)} en caja y catálogo.`);
     } catch (err) {
       avisar(err.message, 'error');
@@ -1202,8 +1249,10 @@ export default function Decisiones() {
 
   const aplicarParametrosDeFoto = (foto) => {
     setEscenarioActivo('personalizado');
-    setFactorDemanda(foto.factorDemanda ?? 1);
+    setFactorDemanda(foto.supuestos?.factorDemanda ?? foto.factorDemanda ?? 1);
     setExtraEntrega(foto.extraEntrega ?? 0);
+    setCoberturaObjetivo(foto.supuestos?.coberturaObjetivo ?? null);
+    setPesos(foto.supuestos?.pesos ? pesosAPuntos(foto.supuestos.pesos) : null);
     setPresupuesto(foto.presupuesto !== null && foto.presupuesto !== undefined ? String(foto.presupuesto) : '');
     setSeccionActiva('comprar');
     avisar(`Se cargaron los parámetros de la foto #${foto.id} (${foto.escenario}) en el simulador.`);
@@ -1215,9 +1264,12 @@ export default function Decisiones() {
     extraEntrega,
     coberturaObjetivo,
     presupuesto: presupuesto.trim() === '' ? null : presupuesto.trim(),
-  }), [factorDemanda, extraEntrega, coberturaObjetivo, presupuesto]);
+    ...(pesosSolicitud && Object.fromEntries(CRITERIOS.map(({ clave, parametro }) => [parametro, pesosSolicitud[clave]]))),
+  }), [factorDemanda, extraEntrega, coberturaObjetivo, presupuesto, pesosSolicitud]);
 
   const { datos, error, cargando, recargar } = useApi('/dss/analisis', paramsApi);
+  const pesosBase = datos?.pesosBase ? pesosAPuntos(datos.pesosBase) : CRITERIOS_DEFECTO;
+  const cambiarPeso = (clave, valor) => setPesos((prev) => ({ ...(prev ?? pesosBase), [clave]: valor }));
 
   const aplicarEscenario = (esc) => {
     setEscenarioActivo(esc.id);
@@ -1228,12 +1280,12 @@ export default function Decisiones() {
   const guardarFoto = async () => {
     setGuardando(true);
     try {
-      const nombreEsc = datos?.escenarios?.find((e) => e.id === escenarioActivo)?.nombre ?? 'Escenario personalizado';
+      const nombreBase = datos?.escenarios?.find((e) => e.id === escenarioActivo)?.nombre ?? 'Escenario personalizado';
       const r = await api.post('/dss/guardar-corrida', {
-        escenario: nombreEsc,
+        escenario: nombreBase,
         ...paramsApi,
       });
-      avisar(`Corrida DSS #${r.id} guardada para trazabilidad (${nombreEsc})`);
+      avisar(`Corrida DSS #${r.id} guardada para trazabilidad (${nombreBase})`);
       recargar();
     } catch (err) {
       avisar(err.message, 'error');
@@ -1245,6 +1297,32 @@ export default function Decisiones() {
   const ev = datos?.evaluacion;
   const res = ev?.resumen;
   const recomendaciones = ev?.recomendaciones ?? [];
+
+  const topComprar = useMemo(
+    () => recomendaciones.filter((r) => r.cantidadSugerida > 0).slice(0, 5),
+    [recomendaciones],
+  );
+
+  const topPorSacar = useMemo(
+    () => recomendaciones
+      .filter((r) => r.liquidacion || r.prioridad === 'sobreabastecido')
+      .sort((a, b) => (b.liquidacion?.capitalEnRiesgo ?? 0) - (a.liquidacion?.capitalEnRiesgo ?? 0))
+      .slice(0, 5),
+    [recomendaciones],
+  );
+
+  const topMasVendidos = useMemo(
+    () => [...recomendaciones]
+      .filter((r) => r.unidadesVendidas > 0)
+      .sort((a, b) => b.unidadesVendidas - a.unidadesVendidas || a.codigo - b.codigo)
+      .slice(0, 5),
+    [recomendaciones],
+  );
+
+  const totalPorComprar = useMemo(
+    () => recomendaciones.filter((r) => r.cantidadSugerida > 0).length,
+    [recomendaciones],
+  );
 
   const visibles = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
@@ -1271,7 +1349,13 @@ export default function Decisiones() {
               Imprimir
             </Boton>
             {puede('EJECUTAR_DSS') && datos?.etlListo && (
-              <Boton variante="primario" icono={LuBookmarkCheck} cargando={guardando} onClick={guardarFoto}>
+              <Boton
+                variante="primario"
+                icono={LuBookmarkCheck}
+                cargando={guardando}
+                disabled={guardando || cargando || pesosSolicitud !== pesos || Boolean(error)}
+                onClick={guardarFoto}
+              >
                 {guardando ? 'Guardando…' : 'Guardar foto DSS'}
               </Boton>
             )}
@@ -1282,7 +1366,7 @@ export default function Decisiones() {
       <div className="dss-aviso-honestidad" role="note">
         <LuInfo aria-hidden="true" />
         <span>
-          <strong>Recomendación sujeta a revisión humana.</strong> El sistema nunca registra compras automáticamente.
+          <strong>Revisa las cantidades antes de registrar una compra.</strong>
           {datos?.fechaCorte && <> Fecha de corte de ventas: <strong>{fecha(datos.fechaCorte)}</strong>.</>}
           {' '}Los tiempos de entrega, stock mínimo y vida útil se toman del catálogo de productos (con respaldo de datos simulados para productos aún sin definir).
         </span>
@@ -1408,7 +1492,7 @@ export default function Decisiones() {
               },
               {
                 id: 'liquidar',
-                etiqueta: 'Liquidar merma',
+                etiqueta: 'Ofertas por caducidad',
                 icono: LuTag,
                 conteo: res.sobreabastecido,
                 tono: res.sobreabastecido > 0 ? 'aviso' : 'neutro',
@@ -1474,13 +1558,45 @@ export default function Decisiones() {
                     onClick={() => setMostrarAjustesRapidos((v) => !v)}
                   >
                     <LuSlidersHorizontal aria-hidden="true" />
-                    <span>{mostrarAjustesRapidos ? 'Ocultar ajustes' : 'Ajustar presupuesto / demanda'}</span>
+                    <span>
+                      {mostrarAjustesRapidos
+                        ? 'Ocultar criterios y ajustes'
+                        : pesos !== null
+                          ? 'Criterios ajustados · Editar'
+                          : 'Probar 4 criterios / presupuesto'}
+                    </span>
                     <LuChevronDown className="dss-esc-ajustes-btn__flecha" aria-hidden="true" />
                   </button>
                 </div>
 
+                {/* Resumen siempre visible de los 4 criterios + los 5 indicadores */}
+                <div className="dss-criterios-barra">
+                  <div className="dss-criterios-barra__grupo">
+                    <span className="dss-criterios-barra__etq">Pesos activos</span>
+                    {CRITERIOS.map(({ clave, nombre }) => (
+                      <span key={clave} className="dss-criterio-pill numeros">
+                        {nombre} <strong>{porcentaje(ev.parametros.pesos[clave] * 100, 1)}</strong>
+                      </span>
+                    ))}
+                  </div>
+                  <div className="dss-criterios-barra__grupo">
+                    <span className="dss-criterios-barra__etq">Indicadores</span>
+                    <span className="dss-indicador-tag">Cobertura</span>
+                    <span className="dss-indicador-tag">Rotación</span>
+                    <span className="dss-indicador-tag">Brecha mín.</span>
+                    <span className="dss-indicador-tag">Margen entrega</span>
+                    <span className="dss-indicador-tag">Riesgo merma</span>
+                  </div>
+                </div>
+
                 <div className={`dss-ajustes-colapso ${mostrarAjustesRapidos ? 'dss-ajustes-colapso--abierto' : ''}`}>
                   <div className="dss-ajustes-colapso__inner">
+                    <ControlesCriterios
+                      pesos={pesos ?? pesosBase}
+                      pesosEfectivos={ev.parametros?.pesos}
+                      alCambiarPeso={cambiarPeso}
+                      alAplicarPreset={setPesos}
+                    />
                     <div className="dss-parametros__grid" style={{ paddingTop: 14 }}>
                       <Campo etiqueta={`Demanda (${Math.round(factorDemanda * 100)} %)`}>
                         {(p) => (
@@ -1524,7 +1640,7 @@ export default function Decisiones() {
                             min="2"
                             max="21"
                             className="entrada numeros"
-                            value={coberturaObjetivo}
+                            value={coberturaObjetivo ?? ev.parametros.coberturaObjetivo}
                             onChange={(e) => setCoberturaObjetivo(Math.max(1, Number(e.target.value) || 7))}
                           />
                         )}
@@ -1547,6 +1663,157 @@ export default function Decisiones() {
                     </div>
                   </div>
                 </div>
+              </div>
+
+              {/* Resultado rápido (Top 5): útil cuando hay 20+ productos */}
+              <div className="dss-rapido-grid dss-stagger" aria-label="Resumen rápido de compra y salida">
+                <section className="dss-rapido-card glass-card">
+                  <header className="dss-rapido-card__cab">
+                    <div>
+                      <h3 className="dss-rapido-card__titulo">Qué necesito comprar</h3>
+                      <p className="dss-rapido-card__sub">
+                        {totalPorComprar > 0
+                          ? `${topComprar.length} de ${totalPorComprar} por surtir, en orden de prioridad`
+                          : 'Sin compras sugeridas en este escenario'}
+                      </p>
+                    </div>
+                    {puede('CREAR_COMPRAS') && topComprar.length > 0 && (
+                      <Link to="/compras/nueva" className="dss-foto-accion dss-foto-accion--oro">
+                        Hacer pedido <LuArrowUpRight aria-hidden="true" />
+                      </Link>
+                    )}
+                  </header>
+
+                  {topComprar.length > 0 ? (
+                    <ul className="dss-rapido-lista">
+                      {topComprar.map((item, idx) => (
+                        <li key={item.codigo}>
+                          <button type="button" className="dss-rapido-fila" onClick={() => setDetalle(item)}>
+                            <span className="dss-rapido-rank numeros">{idx + 1}</span>
+                            <span className="dss-rapido-info">
+                              <span className="dss-rapido-nombre">{item.descripcion}</span>
+                              <span className="dss-rapido-meta">
+                                {diasRedondeados(item.diasCobertura)} · Puntaje {numero(item.puntaje, 2)}
+                                {!item.enPresupuesto && ' · Fuera de presupuesto'}
+                              </span>
+                            </span>
+                            <Insignia tono={PRIORIDAD_META[item.prioridad]?.tono ?? 'neutro'} icono={false}>
+                              {PRIORIDAD_META[item.prioridad]?.etiqueta}
+                            </Insignia>
+                            <span className="dss-rapido-dato numeros">
+                              <strong>{cantidad(item.cantidadSugerida, item.unidadMedida)}</strong>
+                              <small>{moneda(item.costoEstimado)}</small>
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="dss-rapido-vacio">Sin compras urgentes necesarias por ahora.</p>
+                  )}
+                </section>
+
+                <section className="dss-rapido-card glass-card">
+                  <header className="dss-rapido-card__cab">
+                    <div>
+                      <h3 className="dss-rapido-card__titulo">
+                        {modoRapidoSalida === 'sacar' ? 'Qué necesito sacar' : 'Productos más vendidos'}
+                      </h3>
+                      <p className="dss-rapido-card__sub">
+                        {modoRapidoSalida === 'sacar'
+                          ? 'Productos con exceso respecto a su vida útil para ofertar'
+                          : `Hasta 5 productos por cantidad vendida en los últimos ${ev.parametros.ventanaDias} días del corte`}
+                      </p>
+                    </div>
+                    <div className="dss-kpi-toggle" role="tablist" aria-label="Alternar vista de salida o más vendidos">
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={modoRapidoSalida === 'sacar'}
+                        className={`dss-kpi-toggle__btn ${modoRapidoSalida === 'sacar' ? 'dss-kpi-toggle__btn--activo' : ''}`}
+                        onClick={() => setModoRapidoSalida('sacar')}
+                      >
+                        Por sacar ({topPorSacar.length})
+                      </button>
+                      <button
+                        type="button"
+                        role="tab"
+                        aria-selected={modoRapidoSalida === 'vendidos'}
+                        className={`dss-kpi-toggle__btn ${modoRapidoSalida === 'vendidos' ? 'dss-kpi-toggle__btn--activo' : ''}`}
+                        onClick={() => setModoRapidoSalida('vendidos')}
+                      >
+                        Más vendidos
+                      </button>
+                    </div>
+                  </header>
+
+                  {modoRapidoSalida === 'sacar' ? (
+                    topPorSacar.length > 0 ? (
+                      <>
+                        <ul className="dss-rapido-lista">
+                          {topPorSacar.map((item, idx) => (
+                            <li key={item.codigo}>
+                              <button type="button" className="dss-rapido-fila" onClick={() => setDetalle(item)}>
+                                <span className="dss-rapido-rank dss-rapido-rank--aviso numeros">{idx + 1}</span>
+                                <span className="dss-rapido-info">
+                                  <span className="dss-rapido-nombre">{item.descripcion}</span>
+                                  <span className="dss-rapido-meta">
+                                    Vida útil {item.vidaUtilDias} d · Stock dura {diasRedondeados(item.diasCobertura, { corto: true })}
+                                  </span>
+                                </span>
+                                <Insignia tono={NIVEL_LIQ_META[item.liquidacion?.nivel]?.tono ?? 'aviso'} icono={false}>
+                                  {NIVEL_LIQ_META[item.liquidacion?.nivel]?.etiqueta ?? 'Riesgo merma'}
+                                </Insignia>
+                                <span className="dss-rapido-dato numeros">
+                                  <strong style={{ color: 'var(--success-text)' }}>
+                                    {item.liquidacion ? moneda(item.liquidacion.recuperacionEstimada) : '—'}
+                                  </strong>
+                                  <small>
+                                    {item.liquidacion ? `a ${moneda(item.liquidacion.precioSugerido)}` : 'Promover salida'}
+                                  </small>
+                                </span>
+                              </button>
+                            </li>
+                          ))}
+                        </ul>
+                        <div className="dss-rapido-pie">
+                          <Boton variante="fantasma" talla="chico" icono={LuTag} onClick={() => setSeccionActiva('liquidar')}>
+                            Ver ofertas por caducidad
+                          </Boton>
+                        </div>
+                      </>
+                    ) : (
+                      <p className="dss-rapido-vacio">
+                        Ningún producto necesita liquidarse ahora. Cambia a «Más vendidos» para ver los de mayor rotación.
+                      </p>
+                    )
+                  ) : topMasVendidos.length > 0 ? (
+                    <ul className="dss-rapido-lista">
+                      {topMasVendidos.map((item, idx) => (
+                        <li key={item.codigo}>
+                          <button type="button" className="dss-rapido-fila" onClick={() => setDetalle(item)}>
+                            <span className="dss-rapido-rank dss-rapido-rank--ok numeros">{idx + 1}</span>
+                            <span className="dss-rapido-info">
+                              <span className="dss-rapido-nombre">{item.descripcion}</span>
+                              <span className="dss-rapido-meta">
+                                Stock {cantidad(item.existencia, item.unidadMedida)} · Cubre {diasRedondeados(item.diasCobertura, { corto: true })}
+                              </span>
+                            </span>
+                            <Insignia tono={PRIORIDAD_META[item.prioridad]?.tono ?? 'neutro'} icono={false}>
+                              {PRIORIDAD_META[item.prioridad]?.etiqueta}
+                            </Insignia>
+                            <span className="dss-rapido-dato numeros">
+                              <strong>{cantidad(item.unidadesVendidas, item.unidadMedida)}</strong>
+                              <small>Vendidos</small>
+                            </span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="dss-rapido-vacio">Aún no hay ventas suficientes para ordenar los más vendidos.</p>
+                  )}
+                </section>
               </div>
 
               {/* Filtros de la tabla de priorización */}
@@ -1675,7 +1942,7 @@ export default function Decisiones() {
                   ),
                 },
                 {
-                  clave: 'puntaje', titulo: 'Urgencia', ordenable: true, alinear: 'der',
+                  clave: 'puntaje', titulo: 'Puntaje', ordenable: true, alinear: 'der',
                   render: (r) => (r.puntaje !== null ? (
                     <span className="dss-urgencia-celda">
                       <span className="dss-urgencia-celda__valor numeros">
@@ -1691,7 +1958,7 @@ export default function Decisiones() {
                                 ? 'dss-urgencia-celda__barra--media'
                                 : 'dss-urgencia-celda__barra--baja'
                           }`}
-                          style={{ width: `${Math.max(Math.min(r.puntaje, 100), 6)}%` }}
+                          style={{ width: `${r.puntaje}%` }}
                         />
                       </span>
                     </span>
@@ -1719,7 +1986,7 @@ export default function Decisiones() {
                           ? 'Promover salida'
                           : r.prioridad === 'insuficientes'
                             ? 'Pocas ventas'
-                            : 'Stock suficiente'}
+                            : r.limitadaPorVidaUtil ? 'Tope por vida útil' : 'Stock suficiente'}
                       </span>
                     </span>
                   )),
@@ -1744,10 +2011,7 @@ export default function Decisiones() {
             <div key="vista-liquidar" className="dss-vista-etapa">
               <PanelLiquidacionMerma
                 recomendaciones={recomendaciones}
-                puedeEditarPrecio={puede('EDITAR_PRODUCTOS')}
                 preciosAplicados={preciosAplicados}
-                aplicandoCodigo={aplicandoCodigo}
-                alAplicarPrecio={aplicarPrecioLiquidacion}
                 alAbrirDetalle={(item) => setDetalle(item)}
               />
             </div>
@@ -1853,7 +2117,7 @@ export default function Decisiones() {
                           min="2"
                           max="21"
                           className="entrada numeros"
-                          value={coberturaObjetivo}
+                          value={coberturaObjetivo ?? ev.parametros.coberturaObjetivo}
                           onChange={(e) => setCoberturaObjetivo(Math.max(1, Number(e.target.value) || 7))}
                         />
                       )}
@@ -1873,6 +2137,15 @@ export default function Decisiones() {
                         />
                       )}
                     </Campo>
+                  </div>
+
+                  <div style={{ marginTop: 18 }}>
+                    <ControlesCriterios
+                      pesos={pesos ?? pesosBase}
+                      pesosEfectivos={ev.parametros?.pesos}
+                      alCambiarPeso={cambiarPeso}
+                      alAplicarPreset={setPesos}
+                    />
                   </div>
                 </div>
               </Panel>
@@ -1966,6 +2239,13 @@ export default function Decisiones() {
         parametros={ev?.parametros}
         fechaCorte={datos?.fechaCorte}
         puedeComprar={puede('CREAR_COMPRAS')}
+        alAplicarOferta={
+          puede('EDITAR_PRODUCTOS') && detalle?.liquidacion?.descuentoPesos > 0
+          && detalle.liquidacion.precioSugerido > 0 && preciosAplicados[detalle.codigo] === undefined
+            ? aplicarPrecioLiquidacion
+            : null
+        }
+        aplicandoOferta={Boolean(detalle && aplicandoCodigo === detalle.codigo)}
         alCerrar={() => setDetalle(null)}
       />
 

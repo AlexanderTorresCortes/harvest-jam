@@ -1,13 +1,15 @@
 // Consultas SQL para la bitácora ETL y el módulo DSS (esquema etl.*).
 import { num, patronBusqueda } from '../db.js';
 
-export async function listarCorridasEtl(q, limite = 20, { fecha = null } = {}) {
+export async function listarCorridasEtl(q, limite = 20, { fecha = null, soloCargasValidas = false } = {}) {
   const valores = [];
-  let where = '';
+  const condiciones = [];
   if (fecha) {
     valores.push(fecha);
-    where = `where iniciado_en >= $1::date and iniciado_en < $1::date + 1`;
+    condiciones.push('iniciado_en >= $1::date and iniciado_en < $1::date + 1');
   }
+  if (soloCargasValidas) condiciones.push("modo = 'completo' and estado in ('ok', 'con_rechazos')");
+  const where = condiciones.length ? `where ${condiciones.join(' and ')}` : '';
   valores.push(limite);
   const filas = await q(
     `select id,
@@ -200,14 +202,15 @@ export async function guardarCorridaDss(q, { ejecutadoPor, escenario, evaluacion
        ejecutado_por, version_parametros, escenario, factor_demanda, extra_entrega,
        presupuesto, fecha_corte,
        total_critica, total_alta, total_media, total_baja, total_sobre, total_insuficientes,
-       monto_sugerido, monto_cubierto, fuera_presupuesto
-     ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+       monto_sugerido, monto_cubierto, fuera_presupuesto, supuestos
+     ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
      returning id, to_char(fecha_hora, 'YYYY-MM-DD"T"HH24:MI:SS') as fecha_hora`,
     [
       ejecutadoPor, parametros.version, escenario, parametros.factorDemanda, parametros.extraEntrega,
       resumen.presupuesto, fechaCorte ?? null,
       resumen.critica, resumen.alta, resumen.media, resumen.baja, resumen.sobreabastecido, resumen.insuficientes,
       resumen.montoSugerido, resumen.montoCubierto, resumen.fueraPresupuesto,
+      JSON.stringify(parametros),
     ],
   );
 
@@ -234,7 +237,7 @@ export async function listarCorridasDss(q, limite = 12) {
             ejecutado_por, version_parametros, escenario,
             factor_demanda, extra_entrega, presupuesto,
             to_char(fecha_corte, 'YYYY-MM-DD') as fecha_corte,
-            total_critica, total_alta, total_media, monto_sugerido, monto_cubierto, fuera_presupuesto
+            total_critica, total_alta, total_media, monto_sugerido, monto_cubierto, fuera_presupuesto, supuestos
      from etl.dss_corridas
      order by id desc
      limit $1`,
@@ -256,6 +259,7 @@ export async function listarCorridasDss(q, limite = 12) {
     montoSugerido: num(f.monto_sugerido),
     montoCubierto: num(f.monto_cubierto),
     fueraPresupuesto: f.fuera_presupuesto,
+    supuestos: f.supuestos,
   }));
 }
 
@@ -266,7 +270,7 @@ export async function obtenerCorridaDss(q, id) {
             factor_demanda, extra_entrega, presupuesto,
             to_char(fecha_corte, 'YYYY-MM-DD') as fecha_corte,
             total_critica, total_alta, total_media, total_baja, total_sobre, total_insuficientes,
-            monto_sugerido, monto_cubierto, fuera_presupuesto
+            monto_sugerido, monto_cubierto, fuera_presupuesto, supuestos
      from etl.dss_corridas
      where id = $1`,
     [id],
@@ -313,6 +317,7 @@ export async function obtenerCorridaDss(q, id) {
     montoSugerido: num(c.monto_sugerido),
     montoCubierto: num(c.monto_cubierto),
     fueraPresupuesto: c.fuera_presupuesto,
+    supuestos: c.supuestos,
     recomendaciones: recs.map((r) => ({
       codigo: r.codigo,
       descripcion: r.descripcion,

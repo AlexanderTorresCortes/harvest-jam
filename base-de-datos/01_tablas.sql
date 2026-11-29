@@ -3,7 +3,7 @@
 -- 01_tablas.sql — Esquema y tablas (PostgreSQL 13 o superior)
 --
 -- Orden: 01_tablas → 02_funciones → 03_triggers → 04_roles → 05_datos
--- (→ 06_datos_simulados, opcional). Ejecutar como postgres, conectado a la
+-- (→ 06_datos_simulados, opcional). Ejecutar con el usuario administrador, conectado a la
 -- base de datos del sistema (por defecto "TBD"), sobre una base vacía o
 -- después de 99_borrar_todo.sql.
 --
@@ -19,7 +19,7 @@
 --   * Restricciones NOT NULL, CHECK y llaves primarias que faltaban.
 -- =====================================================================
 
-create schema if not exists fruteria authorization postgres;
+create schema if not exists fruteria authorization current_user;
 
 set search_path to fruteria, public;
 

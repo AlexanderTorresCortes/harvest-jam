@@ -13,10 +13,14 @@ import {
 const VENTANA_DIAS_DEFECTO = 28;
 const MIN_DIAS_VENTAS_DEFECTO = 5;
 
-function leerCsvExterno(nombreArchivo) {
+function leerCsvExterno(nombreArchivo, columnasRequeridas) {
   const ruta = path.join(RAIZ_PROYECTO, 'datos-externos', nombreArchivo);
-  if (!fs.existsSync(ruta)) return [];
-  return leerCsv(fs.readFileSync(ruta, 'utf8'));
+  try {
+    return leerCsv(fs.readFileSync(ruta, 'utf8'), columnasRequeridas);
+  } catch (err) {
+    if (err.code === 'ENOENT') return [];
+    throw new Error(nombreArchivo + ': ' + err.message, { cause: err });
+  }
 }
 
 async function insertarCambiosYRechazos(cliente, corridaId, cambios, rechazos) {
@@ -129,8 +133,8 @@ export async function ejecutarEtl(pool, { modo = 'completo', ejecutadoPor = 'sis
     // -----------------------------------------------------------------
     // MODO COMPLETO: reconstrucción idempotente desde fruteria + CSVs
     // -----------------------------------------------------------------
-    const filasParamCsv = leerCsvExterno('parametros_producto.csv');
-    const filasEntregaCsv = leerCsvExterno('tiempos_entrega_proveedor.csv');
+    const filasParamCsv = leerCsvExterno('parametros_producto.csv', ['codigo', 'stock_minimo', 'vida_util_dias', 'fecha_actualizacion']);
+    const filasEntregaCsv = leerCsvExterno('tiempos_entrega_proveedor.csv', ['codigo', 'dias_entrega', 'fecha_actualizacion']);
 
     const { rows: ventasDb } = await cliente.query(`
       select dv.folio_v, dv.codigo,

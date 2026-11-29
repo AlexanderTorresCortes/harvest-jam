@@ -24,15 +24,16 @@ const ALIAS_CATEGORIAS = {
 };
 
 // Parser ligero de CSV con soporte para valores entre comillas (ej. "12,5" o " 5000").
-export function leerCsv(contenido) {
+export function leerCsv(contenido, columnasRequeridas = []) {
   const lineas = String(contenido ?? '')
     .replace(/\r\n/g, '\n')
     .replace(/\r/g, '\n')
     .split('\n')
-    .filter((l) => l.trim().length > 0);
-  if (lineas.length < 2) return [];
+    .map((texto, i) => ({ texto, renglon: i + 1 }))
+    .filter(({ texto }) => texto.trim().length > 0);
+  if (!lineas.length) return [];
 
-  const partirLinea = (linea) => {
+  const partirLinea = ({ texto: linea, renglon }) => {
     const celdas = [];
     let actual = '';
     let enComillas = false;
@@ -52,16 +53,25 @@ export function leerCsv(contenido) {
         actual += ch;
       }
     }
+    if (enComillas) throw new Error('Comillas sin cerrar en el renglón ' + renglon + '.');
     celdas.push(actual);
     return celdas;
   };
 
-  const encabezados = partirLinea(lineas[0]).map((h) => h.trim());
-  return lineas.slice(1).map((linea, idx) => {
+  const encabezados = partirLinea(lineas[0]).map((h) => h.trim().toLowerCase());
+  if (encabezados.some((h) => !h) || new Set(encabezados).size !== encabezados.length) {
+    throw new Error('Hay encabezados vacíos o duplicados.');
+  }
+  const faltantes = columnasRequeridas.filter((columna) => !encabezados.includes(columna));
+  if (faltantes.length) throw new Error('Faltan columnas requeridas: ' + faltantes.join(', ') + '.');
+  return lineas.slice(1).map((linea) => {
     const valores = partirLinea(linea);
-    const fila = { _renglon: idx + 2 };
+    if (valores.length !== encabezados.length) {
+      throw new Error('El número de columnas no coincide con el encabezado en el renglón ' + linea.renglon + '.');
+    }
+    const fila = { _renglon: linea.renglon };
     encabezados.forEach((h, i) => {
-      fila[h] = valores[i] ?? '';
+      fila[h] = valores[i];
     });
     return fila;
   });

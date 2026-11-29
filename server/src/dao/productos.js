@@ -108,3 +108,14 @@ export async function eliminar(q, codigo) {
   const filas = await q('delete from producto where codigo = $1 returning codigo', [codigo]);
   return filas.length > 0;
 }
+
+export async function aplicarPrecioOferta(q, codigo, { precioActual, precioVenta }) {
+  const [fila] = await q(
+    `update producto
+     set precio_v = $2
+     where codigo = $1 and precio_v = $3 and precio_c <= $2
+     returning precio_v`,
+    [codigo, precioVenta, precioActual],
+  );
+  return fila ? num(fila.precio_v) : null;
+}

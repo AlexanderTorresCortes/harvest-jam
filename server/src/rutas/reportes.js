@@ -18,28 +18,40 @@ const variacion = (actual, anterior) => (anterior ? Math.round(((actual - anteri
 // Todo el reporte en una llamada (pantalla de Reportes).
 reportesRouter.get('/', requiere(P.VER_REPORTES), ruta(async (req, res) => {
   const rango = rangoFechas(req.query, 30);
+  const q = req.consultar;
+  const [{ fecha: hoyFecha }] = await q("select to_char(current_date, 'YYYY-MM-DD') as fecha");
+  const hoyRango = { desde: hoyFecha, hasta: hoyFecha };
   const anterior = reportes.periodoAnterior(rango);
   const umbral = numero(req.query.umbral ?? config.umbralStockBajo, { campo: 'umbral', etiqueta: 'El umbral', min: 0, max: 100_000 });
-  const q = req.consultar;
 
-  const [resumen, resumenAnterior, compraResumen, serie, masVendidos, empleados, frecuentes, stockBajo, categorias, horas, inventario] =
-    await Promise.all([
-      reportes.resumenVentas(q, rango),
-      reportes.resumenVentas(q, anterior),
-      reportes.resumenCompras(q, rango),
-      reportes.serieVentas(q, rango),
-      reportes.masVendidos(q, { ...rango, limite: 10 }),
-      reportes.porEmpleado(q, rango),
-      reportes.clientesFrecuentes(q, { ...rango, limite: 8 }),
-      reportes.stockBajo(q, umbral),
-      reportes.porCategoria(q, rango),
-      reportes.porHora(q, rango),
-      reportes.inventario(q, umbral),
-    ]);
+  const [
+    resumen, resumenAnterior, resumenHoy, compraResumen, serie,
+    masVendidos, masVendidosHoy, empleados, frecuentes, stockBajo,
+    categorias, horas, inventario,
+  ] = await Promise.all([
+    reportes.resumenVentas(q, rango),
+    reportes.resumenVentas(q, anterior),
+    reportes.resumenVentas(q, hoyRango),
+    reportes.resumenCompras(q, rango),
+    reportes.serieVentas(q, rango),
+    reportes.masVendidos(q, { ...rango, limite: 10 }),
+    reportes.masVendidos(q, { ...hoyRango, limite: 5 }),
+    reportes.porEmpleado(q, rango),
+    reportes.clientesFrecuentes(q, { ...rango, limite: 8 }),
+    reportes.stockBajo(q, umbral),
+    reportes.porCategoria(q, rango),
+    reportes.porHora(q, rango),
+    reportes.inventario(q, umbral),
+  ]);
 
   res.json({
     ...rango,
+    hoyFecha: hoyRango.hasta,
     anterior,
+    hoy: {
+      ...resumenHoy,
+      margenPct: resumenHoy.ingresos > 0 ? Math.round((resumenHoy.margenEstimado / resumenHoy.ingresos) * 1000) / 10 : 0,
+    },
     resumen: {
       ...resumen,
       ingresosAnterior: resumenAnterior.ingresos,
@@ -56,6 +68,7 @@ reportesRouter.get('/', requiere(P.VER_REPORTES), ruta(async (req, res) => {
     inventario,
     serie,
     masVendidos,
+    masVendidosHoy,
     empleados,
     clientesFrecuentes: frecuentes,
     stockBajo: { umbral, productos: stockBajo },

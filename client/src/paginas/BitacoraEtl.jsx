@@ -250,6 +250,10 @@ export default function BitacoraEtl() {
       setEntidad('todas');
       recargar();
     } catch (err) {
+      inicializado.current = true;
+      setFechaExacta('');
+      setCorridaId('');
+      recargar();
       avisar(err.message, 'error');
     } finally {
       setEjecutando(null);
@@ -301,9 +305,17 @@ export default function BitacoraEtl() {
           />
           <Cifra etiqueta="Leídas" numeroAnimado={corridaActiva.filasLeidas} formato={numero} detalle={corridaActiva.fechaCorte ? `Corte ${fecha(corridaActiva.fechaCorte)}` : undefined} />
           <Cifra etiqueta="Limpiadas / Imputadas" numeroAnimado={corridaActiva.filasLimpiadas + corridaActiva.filasImputadas} formato={numero} detalle={`${corridaActiva.filasLimpiadas} L · ${corridaActiva.filasImputadas} I`} />
-          <Cifra etiqueta="Cargadas" numeroAnimado={corridaActiva.filasCargadas} formato={numero} />
+          <Cifra
+            etiqueta={corridaActiva.modo === 'prueba' ? 'Válidas en prueba' : 'Cargadas'}
+            numeroAnimado={corridaActiva.filasCargadas}
+            formato={numero}
+          />
           <Cifra etiqueta="Rechazadas (Cuarentena)" numeroAnimado={corridaActiva.filasRechazadas} formato={numero} />
         </div>
+      )}
+
+      {corridaActiva?.detalleError && (
+        <MensajeError error={new Error(corridaActiva.detalleError)} />
       )}
 
       <div className="filtros filtros--columna">
