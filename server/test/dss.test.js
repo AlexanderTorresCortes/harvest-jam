@@ -113,6 +113,23 @@ test('Escenarios comparan 4 casos y el orden es reproducible', () => {
   assert.deepEqual(r1.recomendaciones, r2.recomendaciones);
 });
 
+test('Una alerta por stock bajo el mínimo explica cuándo la cobertura ya alcanza', () => {
+  const { recomendaciones: [chayote] } = evaluarReabastecimiento([{
+    ...prodEjemploGuia,
+    descripcion: 'Chayote sin espina',
+    existencia: 12.5,
+    demandaDiariaBase: 1.15,
+    diasEntrega: 2,
+    stockMinimo: 16,
+    vidaUtilDias: 12,
+  }]);
+
+  assert.equal(chayote.prioridad, 'alta');
+  assert.equal(chayote.cantidadSugerida, 0);
+  assert.equal(chayote.etiquetaPrioridad, 'Monitorear inventario');
+  assert.match(chayote.explicacion, /no requiere compra/);
+});
+
 test('Liquidación por merma sugiere rebaja progresiva y jamás por debajo del costo', () => {
   // Suave: cobertura 12 d vs vida 10 d (ratio 1.2) → conserva 60% del margen
   const suave = {

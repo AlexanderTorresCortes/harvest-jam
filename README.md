@@ -95,7 +95,8 @@ Sistema web de gestión para frutería (Node.js + Express + React + PostgreSQL) 
 ## Probar las vistas de la frutería
 
 - En **Decisiones → Qué comprar**, abre **Probar 4 criterios / presupuesto**. Cambia entre **Más vendidos** y **Mayor ganancia** para ver cómo se reordenan productos de la misma prioridad. La vista inicial muestra hasta cinco compras sugeridas y permite alternar entre **Por sacar** y **Más vendidos**.
-- **Ofertas por caducidad** muestra cuánto se podría recuperar al vender el excedente. **Detalles** explica la cantidad en riesgo, el costo y el precio. El cálculo usa vida útil y ritmo de ventas. Comprueba la fecha del lote antes de aplicar el precio en caja.
+- Después de registrar una compra, vuelve a **Decisiones** para ver el stock actual y el pedido recalculado. Si la compra cubre la necesidad, el producto sale de la lista de pedidos. Una compra parcial puede dejar una cantidad pendiente. Los cambios en la demanda histórica o en los parámetros del modelo se incorporan con **Ejecutar ETL**.
+- **Ofertas por caducidad → Por caducar** muestra lotes cuya fecha estimada cae entre hoy y los próximos tres días. **Detalles** muestra la fecha de entrada, la vida útil, la cantidad restante estimada y el dinero recuperable al precio actual. **Fecha estimada superada** reúne lotes que deben verificarse. **Ofertas por excedente** conserva las rebajas sugeridas por exceso de stock.
 - **Reportes** muestra ventas y ganancia bruta estimada de hoy, hasta cinco productos por importe vendido y el stock bajo por color. Para un rol con permiso de compras, **Pedir** abre el formulario con ese producto seleccionado.
 - **Bitácora ETL → Probar datos inválidos** muestra los rechazos y las correcciones del lote de prueba. El [manual ETL](docs/MANUAL_FUNCIONAMIENTO_ETL.md) incluye ejemplos de CSV y pasos de recuperación ante errores de archivo o conexión.
 

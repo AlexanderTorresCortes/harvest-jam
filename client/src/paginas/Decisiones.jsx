@@ -9,6 +9,7 @@ import { api } from '../api.js';
 import { useSesion } from '../auth.jsx';
 import { Modal, useDialogos } from '../componentes/dialogos.jsx';
 import { ContadorAnimado, EsqueletoDashboard } from '../componentes/Efectos.jsx';
+import OfertasCaducidad from '../componentes/OfertasCaducidad.jsx';
 import { Tabla } from '../componentes/Tabla.jsx';
 import {
   Boton, Buscador, CabeceraPagina, Campo, Cargando, Insignia, MensajeError, Paginacion, Panel, Segmentado, Vacio,
@@ -25,6 +26,19 @@ const PRIORIDAD_META = {
   sobreabastecido: { etiqueta: 'Riesgo merma', tono: 'info' },
   insuficientes: { etiqueta: 'Faltan ventas', tono: 'neutro' },
 };
+
+const alertaSinPedido = (r) => r.cantidadSugerida === 0
+  && ['critica', 'alta', 'media'].includes(r.prioridad);
+
+function InsigniaAccion({ item, icono }) {
+  const meta = PRIORIDAD_META[item.prioridad];
+  const alerta = alertaSinPedido(item);
+  return (
+    <Insignia tono={alerta ? 'aviso' : meta?.tono ?? 'neutro'} icono={icono}>
+      {alerta ? item.etiquetaPrioridad ?? 'Revisar inventario' : meta?.etiqueta ?? item.prioridad}
+    </Insignia>
+  );
+}
 
 // Formateo visual de días enteros (sin alterar el cálculo interno exacto).
 function diasRedondeados(valor, { corto = false, capital = false } = {}) {
@@ -96,7 +110,13 @@ const VEREDICTO_META = {
 };
 
 function ModalPorQue({ item, parametros, fechaCorte, puedeComprar, alCerrar, alAplicarOferta, aplicandoOferta }) {
-  const veredicto = item ? (VEREDICTO_META[item.prioridad] ?? VEREDICTO_META.baja) : null;
+  const veredicto = item && (alertaSinPedido(item) ? {
+    titulo: 'Sin pedido sugerido',
+    subtitulo: item.limitadaPorVidaUtil
+      ? 'El tope por vida útil impide recomendar una cantidad.'
+      : 'La existencia cubre el periodo previsto. Vigila el stock mínimo.',
+    tono: 'aviso',
+  } : VEREDICTO_META[item.prioridad] ?? VEREDICTO_META.baja);
   const ventana = parametros?.ventanaDias ?? 28;
   const minDias = parametros?.minDiasVentas ?? 5;
   const unidadCorta = item ? abreviaturaUnidad(item.unidadMedida) : '';
@@ -129,9 +149,7 @@ function ModalPorQue({ item, parametros, fechaCorte, puedeComprar, alCerrar, alA
       {item && veredicto && (
         <div className="dss-porque">
           <div className="dss-porque__resumen">
-            <Insignia tono={PRIORIDAD_META[item.prioridad]?.tono ?? 'neutro'}>
-              {item.etiquetaPrioridad}
-            </Insignia>
+            <InsigniaAccion item={item} />
             {item.puntaje !== null && (
               <span className="dss-porque__puntaje numeros">Puntaje: <strong>{item.puntaje}</strong> / 100</span>
             )}
@@ -925,9 +943,7 @@ function ModalFotoDss({ fotoId, resumenActual, alCerrar, alAplicarParametros }) 
                     </span>
                   </div>
                   <div className="dss-foto-producto__der">
-                    <Insignia tono={PRIORIDAD_META[r.prioridad]?.tono ?? 'neutro'} icono={false}>
-                      {PRIORIDAD_META[r.prioridad]?.etiqueta ?? r.prioridad}
-                    </Insignia>
+                    <InsigniaAccion item={r} icono={false} />
                     {r.cantidadSugerida > 0 ? (
                       <span className="dss-foto-producto__pedido numeros">
                         <strong>{cantidad(r.cantidadSugerida, r.unidadMedida)}</strong>
@@ -952,7 +968,7 @@ function ModalFotoDss({ fotoId, resumenActual, alCerrar, alAplicarParametros }) 
 }
 
 const NIVEL_LIQ_META = {
-  remate: { etiqueta: 'Revisar caducidad primero', tono: 'critico' },
+  remate: { etiqueta: 'Exceso alto', tono: 'critico' },
   rapida: { etiqueta: 'Riesgo medio', tono: 'aviso' },
   suave: { etiqueta: 'Exceso leve', tono: 'info' },
 };
@@ -1059,8 +1075,12 @@ function PanelLiquidacionMerma({
   }), [enMerma]);
 
   const recuperable = useMemo(
-    () => enMerma.reduce((s, r) => s + r.liquidacion.recuperacionEstimada, 0),
-    [enMerma],
+    () => enMerma.reduce((s, r) => s + (
+      preciosAplicados[r.codigo] === r.precioV
+        ? r.liquidacion.unidadesEnRiesgo * r.precioV
+        : r.liquidacion.recuperacionEstimada
+    ), 0),
+    [enMerma, preciosAplicados],
   );
 
   const q = buscarLiq.trim().toLowerCase();
@@ -1078,7 +1098,7 @@ function PanelLiquidacionMerma({
   if (!enMerma.length) {
     return (
       <Panel
-        titulo="Ofertas por riesgo de caducidad"
+        titulo="Ofertas por excedente"
       >
         <Vacio icono={LuCircleCheck} titulo="Sin excedentes detectados en este escenario">
           El cálculo compara cobertura de stock y vida útil estimada.
@@ -1089,7 +1109,7 @@ function PanelLiquidacionMerma({
 
   return (
     <Panel
-      titulo="Ofertas por riesgo de caducidad"
+      titulo="Ofertas por excedente"
       descripcion="Estimación según vida útil y ventas. Comprueba la fecha del lote antes de aplicar una oferta."
       acciones={
         <div className="dss-liq-resumen-chips">
@@ -1137,6 +1157,7 @@ function PanelLiquidacionMerma({
             const l = r.liquidacion;
             const metaNivel = NIVEL_LIQ_META[l.nivel] ?? NIVEL_LIQ_META.rapida;
             const unidadCorta = abreviaturaUnidad(r.unidadMedida, 1);
+            const aplicado = preciosAplicados[r.codigo] === r.precioV;
 
             return (
               <article key={r.codigo} className={`dss-liq-card dss-liq-card--${l.nivel}`}>
@@ -1154,13 +1175,13 @@ function PanelLiquidacionMerma({
 
                 <div className="dss-liq-precio-caja dss-liq-precio-caja--compacta">
                   <div className="dss-liq-precio-flujo">
-                    <span className="texto-3">Precio sugerido</span>
-                    <strong className="dss-liq-precio-nuevo numeros">{moneda(l.precioSugerido)}</strong>
+                    <span className="texto-3">{aplicado ? 'Precio en caja' : 'Precio sugerido'}</span>
+                    <strong className="dss-liq-precio-nuevo numeros">{moneda(aplicado ? r.precioV : l.precioSugerido)}</strong>
                     <span className="dss-liq-precio-unidad">/ {unidadCorta}</span>
                   </div>
                   <div className="dss-liq-recuperable-fila numeros">
                     <span>Recuperable ({cantidad(l.unidadesEnRiesgo, r.unidadMedida)})</span>
-                    <strong>{moneda(l.recuperacionEstimada)}</strong>
+                    <strong>{moneda(aplicado ? l.unidadesEnRiesgo * r.precioV : l.recuperacionEstimada)}</strong>
                   </div>
                 </div>
 
@@ -1168,7 +1189,7 @@ function PanelLiquidacionMerma({
                   <Boton variante="secundario" talla="chico" icono={LuEye} aria-label={`Detalles de ${r.descripcion}`} onClick={() => alAbrirDetalle(r)}>
                     Detalles
                   </Boton>
-                  {preciosAplicados[r.codigo] === l.precioSugerido && (
+                  {aplicado && (
                     <span className="dss-liq-aplicado"><LuCircleCheck aria-hidden="true" /> Precio aplicado</span>
                   )}
                 </div>
@@ -1239,8 +1260,14 @@ export default function Decisiones() {
         precioVenta: l.precioSugerido,
       });
       setPreciosAplicados((prev) => ({ ...prev, [r.codigo]: aplicado.precioVenta }));
+      setDetalle(null);
+      recargar();
       avisar(`Precio de ${r.descripcion} actualizado a ${moneda(l.precioSugerido)} en caja y catálogo.`);
     } catch (err) {
+      if (err.status === 409) {
+        setDetalle(null);
+        recargar();
+      }
       avisar(err.message, 'error');
     } finally {
       setAplicandoCodigo(null);
@@ -1268,6 +1295,11 @@ export default function Decisiones() {
   }), [factorDemanda, extraEntrega, coberturaObjetivo, presupuesto, pesosSolicitud]);
 
   const { datos, error, cargando, recargar } = useApi('/dss/analisis', paramsApi);
+  useEffect(() => {
+    window.addEventListener('focus', recargar);
+    return () => window.removeEventListener('focus', recargar);
+  }, [recargar]);
+
   const pesosBase = datos?.pesosBase ? pesosAPuntos(datos.pesosBase) : CRITERIOS_DEFECTO;
   const cambiarPeso = (clave, valor) => setPesos((prev) => ({ ...(prev ?? pesosBase), [clave]: valor }));
 
@@ -1297,6 +1329,11 @@ export default function Decisiones() {
   const ev = datos?.evaluacion;
   const res = ev?.resumen;
   const recomendaciones = ev?.recomendaciones ?? [];
+  const lotesParaRevisar = datos?.lotesParaRevisar ?? [];
+  const totalEnOfertas = new Set([
+    ...lotesParaRevisar.map((l) => l.codigo),
+    ...recomendaciones.filter((r) => r.liquidacion).map((r) => r.codigo),
+  ]).size;
 
   const topComprar = useMemo(
     () => recomendaciones.filter((r) => r.cantidadSugerida > 0).slice(0, 5),
@@ -1368,7 +1405,7 @@ export default function Decisiones() {
         <span>
           <strong>Revisa las cantidades antes de registrar una compra.</strong>
           {datos?.fechaCorte && <> Fecha de corte de ventas: <strong>{fecha(datos.fechaCorte)}</strong>.</>}
-          {' '}Los tiempos de entrega, stock mínimo y vida útil se toman del catálogo de productos (con respaldo de datos simulados para productos aún sin definir).
+          {' '}Las existencias y los precios vienen del inventario actual. La última carga ETL aporta la demanda, el plazo de entrega, el stock mínimo y la vida útil.
         </span>
       </div>
 
@@ -1487,15 +1524,15 @@ export default function Decisiones() {
                 id: 'comprar',
                 etiqueta: 'Qué comprar',
                 icono: LuShoppingCart,
-                conteo: res.total,
+                conteo: totalPorComprar,
                 tono: res.urgentes > 0 ? 'critico' : 'neutro',
               },
               {
                 id: 'liquidar',
                 etiqueta: 'Ofertas por caducidad',
                 icono: LuTag,
-                conteo: res.sobreabastecido,
-                tono: res.sobreabastecido > 0 ? 'aviso' : 'neutro',
+                conteo: totalEnOfertas,
+                tono: totalEnOfertas > 0 ? 'aviso' : 'neutro',
               },
               {
                 id: 'escenarios',
@@ -1697,9 +1734,7 @@ export default function Decisiones() {
                                 {!item.enPresupuesto && ' · Fuera de presupuesto'}
                               </span>
                             </span>
-                            <Insignia tono={PRIORIDAD_META[item.prioridad]?.tono ?? 'neutro'} icono={false}>
-                              {PRIORIDAD_META[item.prioridad]?.etiqueta}
-                            </Insignia>
+                            <InsigniaAccion item={item} icono={false} />
                             <span className="dss-rapido-dato numeros">
                               <strong>{cantidad(item.cantidadSugerida, item.unidadMedida)}</strong>
                               <small>{moneda(item.costoEstimado)}</small>
@@ -1799,9 +1834,7 @@ export default function Decisiones() {
                                 Stock {cantidad(item.existencia, item.unidadMedida)} · Cubre {diasRedondeados(item.diasCobertura, { corto: true })}
                               </span>
                             </span>
-                            <Insignia tono={PRIORIDAD_META[item.prioridad]?.tono ?? 'neutro'} icono={false}>
-                              {PRIORIDAD_META[item.prioridad]?.etiqueta}
-                            </Insignia>
+                            <InsigniaAccion item={item} icono={false} />
                             <span className="dss-rapido-dato numeros">
                               <strong>{cantidad(item.unidadesVendidas, item.unidadMedida)}</strong>
                               <small>Vendidos</small>
@@ -1826,9 +1859,9 @@ export default function Decisiones() {
                     alCambiar={setFiltroPrioridad}
                     opciones={[
                       { valor: 'todos', etiqueta: 'Todos', conteo: res.total },
-                      { valor: 'critica', etiqueta: 'Pedir hoy', conteo: res.critica },
-                      { valor: 'alta', etiqueta: 'Pedir pronto', conteo: res.alta },
-                      { valor: 'media', etiqueta: 'Esta semana', conteo: res.media },
+                      { valor: 'critica', etiqueta: 'Crítica', conteo: res.critica },
+                      { valor: 'alta', etiqueta: 'Alta', conteo: res.alta },
+                      { valor: 'media', etiqueta: 'Media', conteo: res.media },
                       { valor: 'baja', etiqueta: 'Bien surtido', conteo: res.baja },
                       { valor: 'sobreabastecido', etiqueta: 'Riesgo merma', conteo: res.sobreabastecido },
                       { valor: 'insuficientes', etiqueta: 'Sin datos', conteo: res.insuficientes },
@@ -1864,11 +1897,7 @@ export default function Decisiones() {
                 },
                 {
                   clave: 'prioridad', titulo: 'Acción',
-                  render: (r) => (
-                    <Insignia tono={PRIORIDAD_META[r.prioridad]?.tono ?? 'neutro'}>
-                      {PRIORIDAD_META[r.prioridad]?.etiqueta ?? r.prioridad}
-                    </Insignia>
-                  ),
+                  render: (r) => <InsigniaAccion item={r} />,
                 },
                 {
                   clave: 'existencia', titulo: 'Tienes hoy', ordenable: true, alinear: 'der',
@@ -2009,11 +2038,13 @@ export default function Decisiones() {
           {/* VISTA 2: PLAN DE LIQUIDACIÓN POR MERMA */}
           {seccionActiva === 'liquidar' && (
             <div key="vista-liquidar" className="dss-vista-etapa">
-              <PanelLiquidacionMerma
-                recomendaciones={recomendaciones}
-                preciosAplicados={preciosAplicados}
-                alAbrirDetalle={(item) => setDetalle(item)}
-              />
+              <OfertasCaducidad lotes={lotesParaRevisar}>
+                <PanelLiquidacionMerma
+                  recomendaciones={recomendaciones}
+                  preciosAplicados={preciosAplicados}
+                  alAbrirDetalle={(item) => setDetalle(item)}
+                />
+              </OfertasCaducidad>
             </div>
           )}
 
@@ -2241,7 +2272,7 @@ export default function Decisiones() {
         puedeComprar={puede('CREAR_COMPRAS')}
         alAplicarOferta={
           puede('EDITAR_PRODUCTOS') && detalle?.liquidacion?.descuentoPesos > 0
-          && detalle.liquidacion.precioSugerido > 0 && preciosAplicados[detalle.codigo] === undefined
+          && detalle.liquidacion.precioSugerido > 0 && preciosAplicados[detalle.codigo] !== detalle.precioV
             ? aplicarPrecioLiquidacion
             : null
         }

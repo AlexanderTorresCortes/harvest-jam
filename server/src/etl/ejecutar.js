@@ -87,7 +87,9 @@ export async function ejecutarEtl(pool, { modo = 'completo', ejecutadoPor = 'sis
 
     const codigosValidos = new Set(productosDb.map((p) => Number(p.codigo)));
     const catalogoPorCodigo = new Map(productosDb.map((p) => [Number(p.codigo), p]));
-    const hoyIso = new Date().toISOString().slice(0, 10);
+    const { rows: [{ hoy: hoyIso }] } = await cliente.query(
+      "select to_char(current_date, 'YYYY-MM-DD') as hoy",
+    );
 
     // -----------------------------------------------------------------
     // MODO PRUEBA: ejecuta anomalías controladas sin tocar tablas limpias

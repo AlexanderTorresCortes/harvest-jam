@@ -56,11 +56,12 @@ function leerOpcionesEscenario(origen, paramsBd) {
 }
 
 router.get('/analisis', requiere(P.VER_DSS), ruta(async (req, res) => {
-  const [productos, paramsBd, corridasEtl, corridasDss] = await Promise.all([
+  const [productos, paramsBd, corridasEtl, corridasDss, lotesParaRevisar] = await Promise.all([
     dssDao.leerResumenProductos(req.consultar),
     dssDao.leerParametrosDss(req.consultar),
     dssDao.listarCorridasEtl(req.consultar, 1, { soloCargasValidas: true }),
     dssDao.listarCorridasDss(req.consultar, 8),
+    dssDao.listarLotesParaRevisar(req.consultar),
   ]);
 
   const opciones = leerOpcionesEscenario(req.query, paramsBd);
@@ -82,6 +83,7 @@ router.get('/analisis', requiere(P.VER_DSS), ruta(async (req, res) => {
     evaluacion,
     escenarios,
     corridasGuardadas: corridasDss,
+    lotesParaRevisar,
   });
 }));
 

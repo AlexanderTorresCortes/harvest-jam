@@ -120,7 +120,7 @@ En la **misma base de datos PostgreSQL** de Harvest JAM se agrega el esquema `et
 
 ### 5.1 Guía rápida de contingencias: ¿qué pasa si hay un espacio, minúsculas o un problema?
 
-En Bitácora ETL elige una corrida y filtra **Limpiados**, **Imputados** o **Rechazados**. El detalle muestra el dato original, el valor obtenido y la regla. Los encabezados CSV se leen en minúsculas y los nombres se muestran con mayúscula inicial.
+En Bitácora ETL elige una corrida y filtra **Limpiados**, **Imputados** o **Rechazados**. El detalle muestra el dato original, el valor obtenido y el código de regla en minúsculas, como `l1` o `v4`. Los encabezados CSV se leen en minúsculas y los nombres se muestran con mayúscula inicial.
 
 | Situación o problema | Regla | Qué hace el ETL automáticamente | Ejemplo (`antes -> después`) |
 |---|---|---|---|
@@ -133,6 +133,7 @@ En Bitácora ETL elige una corrida y filtra **Limpiados**, **Imputados** o **Rec
 | **Archivo CSV ausente o vacío** | Respaldo | `leerCsvExterno()` devuelve `[]` sin lanzar error; el sistema usa los valores del catálogo `fruteria.*` o el estándar seguro (`10`, `7`, `2`). | Sin CSV -> `stock_minimo: 10`, `vida_util: 7`, `entrega: 2` |
 | **Encabezado con espacios o mayúsculas** | Formato CSV | Recorta los espacios exteriores y pasa los nombres de columna a minúsculas. | `" CODIGO "` se reconoce como `codigo`. |
 | **Separador incorrecto, columna faltante o comilla abierta** | Formato CSV | La corrida registra el archivo y el error. Las tablas limpias conservan la carga anterior. | Exporta un CSV UTF-8 separado por comas, con un registro por renglón. Corrige el encabezado o el renglón indicado y ejecuta de nuevo. |
+| **Fecha válida en formato pero posterior al día de operación** | `v4` | Compara la fecha con el día actual de PostgreSQL, en la misma zona horaria usada por Compras y Ventas. | Revisa fecha y año en el archivo de origen. |
 | **Fila duplicada en CSV o venta** | `l4` | En CSV conserva el registro con `fecha_actualizacion` más reciente; en ventas descarta renglones repetidos con la misma llave `(folio_v, codigo)`. | Dos filas para `5023` -> conserva la más reciente |
 | **Dato imposible (negativo, 0, futuro, código fantasma)** | `v1–v4` | Se detiene esa fila, se guarda el objeto original en `etl.rechazos` (cuarentena) y se registra `tipo = 'RECHAZADO'` en `etl.cambios`. | `cantidad: -4` o `codigo: 9999` -> cuarentena |
 | **Fallo de BD o error a mitad de la carga** | Atomicidad | PostgreSQL revierte la transacción. El proceso registra `estado = 'error'` cuando dispone de conexión para actualizar la bitácora. | Comprueba la conexión, consulta `detalle_error` y vuelve a ejecutar la corrida. |
@@ -222,7 +223,7 @@ Reutiliza el mismo diseño y componentes de [Auditoria.jsx](../client/src/pagina
 
 1. **Arriba:** título **Bitácora ETL**, botón **Ejecutar ETL** (modo `completo`) y botón **Probar datos inválidos** (modo `prueba`).
 2. **Resumen de la última corrida:** 4 cifras clave (**Extraídos**, **Limpiados**, **Cargados** y **Rechazados**).
-3. **Filtros:** selector de corrida, filtro por tipo (`Todos`, `Limpiados`, `Rechazados`, `Cargados`) y buscador por código, folio o regla (`L1`, `V2`, etc.).
+3. **Filtros.** Selector de corrida, filtro por tipo y buscador por código, folio o regla (`l1`, `v2`).
 4. **Tabla paginada:** columnas `Cuándo`, `Corrida`, `Entidad / Clave`, `Resultado`, `Regla`, `Antes → Después` y `Motivo`. Al hacer clic en una fila se abre un modal con el dato original y el dato final.
 
 > **Cómo explicarlo en la defensa:** *"Construimos la pantalla `/etl` con el mismo formato que Auditoría para demostrar en vivo cada transformación, ver el antes y después de un dato sucio y mostrar exactamente cómo se apartó el dato inválido."*
@@ -231,9 +232,10 @@ Reutiliza el mismo diseño y componentes de [Auditoria.jsx](../client/src/pagina
 
 ## 9. Cómo se conecta este ETL con el Módulo de Decisión y Reportes
 
-Una vez que el ETL termina, deja lista y actualizada la tabla **`etl.resumen_producto`** con las **variables limpias** (`existencia`, `precio_c`, `precio_v`, `categoria`, `proveedor_principal`) y los **indicadores ya calculados** (`demanda_diaria`, `dias_cobertura`, `rotacion`, `margen_pct` y el aviso `datos_suficientes`). El módulo de apoyo a decisiones (la pantalla `/decisiones`) **lee directamente de `etl.resumen_producto`** —nunca de datos sucios ni de los registros rechazados— para:
+El ETL deja en **`etl.resumen_producto`** una foto de las variables limpias y los indicadores a la hora de la carga. **Decisiones** toma de esa foto la demanda y los parámetros de reabastecimiento. Al consultar la pantalla, lee la existencia y los precios actuales de **`fruteria.producto`** y vuelve a calcular cobertura, margen y pedido. Una compra suficiente quita el pedido sugerido. Una entrada parcial reduce el pedido mientras persista la necesidad. Ejecutar ETL actualiza el historial de demanda y los parámetros, incluido el respaldo CSV.
 
-1. Mostrar los **5 indicadores** y permitir ajustar en vivo los pesos de los **4 criterios** (`urgencia`, `demanda`, `margen`, `brecha`) para comprobar cómo cambian el puntaje y el orden de compra.
-2. Entregar una **vista rápida Top 5** de lo que urge comprar y lo más vendido o por sacar (útil en catálogos de 20+ productos).
-3. Presentar **ofertas por fecha de caducidad** resumidas en lo recuperable sin pérdida, lo que está a punto de caducar y un botón directo de **Detalles**.
-4. Alimentar junto con las ventas del día las vistas rápidas de **`/reportes`** (dinero ganado hoy, lo más vendido hoy y semáforo por colores de productos por acabarse).
+- **Qué comprar** muestra hasta cinco pedidos y permite ordenar dentro de cada prioridad con cuatro criterios (`urgencia`, `demanda`, `margen` y `brecha`). En la tabla completa, la acción **Monitorear inventario** indica una alerta de stock con cobertura suficiente para el periodo previsto.
+- **Ofertas por caducidad** estima el vencimiento al sumar la vida útil a la fecha de entrada. Para calcular el remanente usa el stock actual y supone que salen primero las entradas más antiguas. Revisa el lote físicamente antes de vender. El recuperable a precio actual incluye los lotes con vencimiento estimado entre hoy y tres días cuyo precio cubre su costo. Los lotes con fecha estimada superada tienen un filtro propio.
+- **Reportes** usa Compras, Ventas y el catálogo operativo para mostrar el total de ventas del día, la ganancia bruta estimada, los cinco productos con mayor importe y el stock bajo por color. Sus cifras se actualizan al entrar en la pantalla.
+
+La prueba de integración de reabastecimiento usa la base ficticia `harvest_jam_demo` en `127.0.0.1:55433`. Con `PGUSER` y `PGPASSWORD` de un usuario administrador de la demo, define `HARVEST_TEST_DSS=1` y ejecuta `npm test`. La prueba registra compras dentro de una transacción y revierte los cambios al terminar.

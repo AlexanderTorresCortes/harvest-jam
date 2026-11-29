@@ -2214,8 +2214,11 @@ Pantalla /productos (edita stock_minimo, vida_util_dias y dias_entrega por prove
         <p style="margin-top: 12px;">
           En <code>/decisiones</code> cambia los pesos de urgencia, demanda, margen y brecha para recalcular el orden dentro de cada prioridad.
           La vista rápida muestra hasta cinco compras sugeridas y permite alternar entre productos por sacar y productos más vendidos.
-          En <strong>Ofertas por caducidad</strong> revisa el importe recuperable y abre <strong>Detalles</strong> para conocer el cálculo.
-          La alerta usa vida útil y ritmo de venta. La fecha se comprueba en el lote.
+          Después de una compra, <code>/decisiones</code> vuelve a calcular la cobertura y el pedido con la existencia actual.
+          La demanda y los parámetros quedan sujetos a la fecha de la última carga ETL.
+          En <strong>Ofertas por caducidad</strong>, <strong>Por caducar</strong> muestra los lotes con fecha estimada entre hoy y los próximos tres días.
+          Abre <strong>Detalles</strong> para ver cuánto queda, cuándo entró el lote y cuánto se puede recuperar al precio actual.
+          La fecha se estima con la vida útil a partir de la recepción y debe comprobarse en el lote.
           <code>/reportes</code> muestra el importe vendido, la ganancia bruta estimada, los productos que más ingresaron hoy y el stock bajo.
         </p>
 

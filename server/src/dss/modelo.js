@@ -61,7 +61,7 @@ function construirExplicacion(item, params) {
   const {
     descripcion, existencia, unidadMedida, demandaDiaria, diasCobertura,
     diasEntregaEfectivos, margenEntrega, stockMinimo, vidaUtilDias,
-    diasConVentas, entregaImputada, prioridad, esEmergencia,
+    diasConVentas, entregaImputada, prioridad, etiquetaPrioridad, esEmergencia,
     cantidadSugerida, costoEstimado, limitadaPorVidaUtil, enPresupuesto,
   } = item;
 
@@ -73,7 +73,7 @@ function construirExplicacion(item, params) {
   }
 
   const partes = [
-    `${descripcion}: prioridad ${ETIQUETA_PRIORIDAD[prioridad].toUpperCase()}.`,
+    `${descripcion}: ${etiquetaPrioridad}.`,
     `Existencia ${existencia} ${unidadMedida}, demanda estimada ${demandaDiaria.toFixed(2)} ${unidadMedida}/día (${diasConVentas} días con ventas en ventana de ${params.ventanaDias} días) → cobertura de ${diasCobertura.toFixed(1)} días.`,
     `Plazo de entrega ${diasEntregaEfectivos} día(s)${entregaImputada ? ' (imputado por falta de dato del proveedor)' : ''}, margen de entrega ${margenEntrega >= 0 ? '+' : ''}${margenEntrega.toFixed(1)} días.`,
   ];
@@ -262,8 +262,9 @@ export function evaluarReabastecimiento(productos, opciones = {}) {
     // Paso 5: cantidad sugerida con tope por vida útil (evita merma)
     let cantidadSugerida = 0;
     let limitadaPorVidaUtil = false;
+    const prioridadDeCompra = prioridad === 'critica' || prioridad === 'alta' || prioridad === 'media';
 
-    if (prioridad === 'critica' || prioridad === 'alta' || prioridad === 'media') {
+    if (prioridadDeCompra) {
       const necesaria = p.demandaDiaria * (p.diasEntregaEfectivos + params.coberturaObjetivo) - p.existencia;
       const topeMerma = p.demandaDiaria * p.vidaUtilDias - p.existencia;
       const paso = FRACCIONABLES.has(p.unidadMedida) ? 0.5 : 1;
@@ -279,7 +280,9 @@ export function evaluarReabastecimiento(productos, opciones = {}) {
     return {
       ...p,
       prioridad,
-      etiquetaPrioridad: ETIQUETA_PRIORIDAD[prioridad],
+      etiquetaPrioridad: prioridadDeCompra && cantidadSugerida === 0
+        ? (limitadaPorVidaUtil ? 'Revisar vida útil' : 'Monitorear inventario')
+        : ETIQUETA_PRIORIDAD[prioridad],
       esEmergencia,
       puntaje,
       desglose: {

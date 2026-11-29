@@ -123,7 +123,7 @@ function ModalDetalleCambio({ cambio, alCerrar }) {
     <Modal
       abierto={Boolean(cambio)}
       alCerrar={alCerrar}
-      titulo={cambio ? `Detalle del cambio · Regla ${cambio.regla}` : ''}
+      titulo={cambio ? `Detalle del cambio · Regla ${cambio.regla.toLowerCase()}` : ''}
       descripcion={cambio ? `Corrida #${cambio.corridaId} · ${fechaHora(cambio.fechaHora)} · Fuente: ${cambio.fuente}` : undefined}
       ancho="grande"
       pie={<Boton variante="primario" onClick={alCerrar}>Cerrar</Boton>}
@@ -270,7 +270,7 @@ export default function BitacoraEtl() {
     <div className="pagina">
       <CabeceraPagina
         titulo="Bitácora ETL"
-        descripcion="Registro paso a paso de limpieza (L1–L4), imputación (I1), validación y cuarentena (V1–V4). El ETL solo lee del POS y nunca lo modifica."
+        descripcion="Revisa qué cambió en cada dato. Filtra los limpiados (l1–l4), imputados (i1) o rechazados (v1–v4) y abre el detalle para ver cómo se trató."
         acciones={puede('EJECUTAR_ETL') && (
           <>
             <Boton
@@ -344,7 +344,7 @@ export default function BitacoraEtl() {
             ))}
           </select>
           <Segmentado etiqueta="Entidad" opciones={ENTIDADES} valor={entidad} alCambiar={setEntidad} />
-          <Buscador valor={busqueda} alCambiar={setBusqueda} etiqueta="Buscar cambio ETL" placeholder="Código, regla (L1, V2) o motivo" className="filtros__buscador" />
+          <Buscador valor={busqueda} alCambiar={setBusqueda} etiqueta="Buscar cambio ETL" placeholder="Código, regla (l1, v2) o motivo" className="filtros__buscador" />
         </div>
 
         <Segmentado
@@ -391,7 +391,7 @@ export default function BitacoraEtl() {
                   </Insignia>
                 ),
               },
-              { clave: 'regla', titulo: 'Regla', render: (c) => <span className="etl-regla-tag">{c.regla}</span>, ancho: '76px' },
+              { clave: 'regla', titulo: 'Regla', render: (c) => <span className="etl-regla-tag">{c.regla.toLowerCase()}</span>, ancho: '76px' },
               {
                 clave: 'cambio', titulo: 'Antes → Después', className: 'tabla__td--texto-largo',
                 render: (c) => (

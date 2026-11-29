@@ -94,7 +94,7 @@ router.patch('/:codigo/precio-oferta', requiere(P.EDITAR_PRODUCTOS), ruta(async 
   });
   const aplicado = await req.transaccion((q) => productos.aplicarPrecioOferta(q, codigo, { precioActual, precioVenta }));
   if (aplicado === null) {
-    throw new HttpError(409, 'El precio o el costo han cambiado. Actualiza el ETL y vuelve a revisar la oferta.');
+    throw new HttpError(409, 'El precio o el costo han cambiado. Vuelve a revisar la oferta con los valores actuales.');
   }
   res.json({ precioVenta: aplicado });
 }));
