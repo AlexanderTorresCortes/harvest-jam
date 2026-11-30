@@ -1350,7 +1350,7 @@
           <div class="card">
             <div class="card__title">1. Pruebas automáticas (8 de 8 aprobadas)</div>
             <p>
-              Escribimos 8 pruebas automatizadas que revisan las reglas del ETL y los cálculos del DSS: validan que se
+              Escribimos 13 pruebas automatizadas que revisan las reglas del ETL y los cálculos del DSS: validan que se
               limpien espacios y comas, que se rechacen cantidades negativas y fechas futuras, que no haya errores cuando
               un producto tiene 0 ventas, que se respete el tope de vida útil y que el presupuesto separe lo que alcanza
               de lo que queda fuera.
@@ -1490,7 +1490,7 @@
           </div>
           <div class="card card--file card--file-dss">
             <div class="card__title"><code>server/test/etl.test.js</code> y <code>test/dss.test.js</code></div>
-            <p>Son las 8 pruebas automáticas que comprueban que tanto las reglas del ETL como las fórmulas del DSS funcionen exactamente como deben.</p>
+            <p>Son las 13 pruebas automáticas que comprueban que tanto las reglas del ETL como las fórmulas del DSS funcionen exactamente como deben.</p>
           </div>
         </div>
 
@@ -1586,7 +1586,7 @@
               <tr>
                 <td><strong>Servidor (Backend)</strong></td>
                 <td>Rutas CRUD, autenticación, reportes descriptivos y auditoría.</td>
-                <td>Motor ETL (<code>server/src/etl/*</code>), motor DSS (<code>server/src/dss/*</code>), DAO analítico (<code>dao/dss.js</code>), endpoints <code>/api/etl</code> (incluyendo <code>/dias</code> y filtro por fecha) y <code>/api/dss</code>, guardado de parámetros reales por producto/proveedor, permisos nuevos y 8 pruebas unitarias.</td>
+                <td>Motor ETL (<code>server/src/etl/*</code>), motor DSS (<code>server/src/dss/*</code>), DAO analítico (<code>dao/dss.js</code>), endpoints <code>/api/etl</code> (incluyendo <code>/dias</code> y filtro por fecha) y <code>/api/dss</code>, guardado de parámetros reales por producto/proveedor, permisos nuevos y 13 pruebas unitarias.</td>
               </tr>
               <tr>
                 <td><strong>Interfaz (Frontend)</strong></td>
@@ -1781,7 +1781,7 @@
               <tr>
                 <td><strong>Testing</strong></td>
                 <td>Test runner nativo <code>node:test</code> + <code>node:assert/strict</code></td>
-                <td>8 pruebas unitarias puras (<code>server/test/etl.test.js</code> y <code>dss.test.js</code>) ejecutables sin levantar PostgreSQL.</td>
+                <td>13 pruebas unitarias puras (<code>server/test/etl.test.js</code> y <code>dss.test.js</code>) ejecutables sin levantar PostgreSQL, más 1 prueba de integración opcional con PostgreSQL (<code>dss-postgres.test.js</code>) que se omite si no se activa.</td>
               </tr>
             </tbody>
           </table>
@@ -2376,7 +2376,7 @@ Pantalla /productos (edita stock_minimo, vida_util_dias y dias_entrega por prove
                 <tr><td><code>npm run dss:init</code></td><td>Aplica solo <code>07_dss.sql</code> sobre una BD existente y corre la primera carga ETL.</td></tr>
                 <tr><td><code>npm run dev</code></td><td>Arranca <code>node --watch src/index.js</code> (:3001) y <code>vite</code> (:5173) en paralelo vía <code>scripts/dev.js</code>.</td></tr>
                 <tr><td><code>npm run etl</code> / <code>etl:prueba</code></td><td>Ejecuta el motor ETL por CLI en modo <code>completo</code> o <code>prueba</code>.</td></tr>
-                <tr><td><code>npm test</code></td><td>Corre <code>node --test server/test/*.test.js</code> (8 pruebas unitarias: 4 ETL + 4 DSS).</td></tr>
+                <tr><td><code>npm test</code></td><td>Corre <code>node --test server/test/*.test.js</code> (13 pruebas unitarias: 5 ETL + 8 DSS, más 1 de integración con PostgreSQL que se omite si no se activa).</td></tr>
                 <tr><td><code>npm run build</code> + <code>npm start</code></td><td>Compila React en <code>client/dist</code> y Express sirve API + SPA en <code>:3001</code>.</td></tr>
               </tbody>
             </table>
@@ -2568,7 +2568,7 @@ Pantalla /productos (edita stock_minimo, vida_util_dias y dias_entrega por prove
           <div class="section__num section__num--tech">9</div>
           <div>
             <h2>Matriz de pruebas (automatizadas + funcionales)</h2>
-            <p class="section__subtitle">Ejecutadas con <code>npm test</code> (8/8 aprobadas en ~94 ms) + validación en interfaz y roles</p>
+            <p class="section__subtitle">Ejecutadas con <code>npm test</code> (13/13 aprobadas y 1 de integración omitida) + validación en interfaz y roles</p>
           </div>
         </div>
 
@@ -2700,7 +2700,7 @@ Pantalla /productos (edita stock_minimo, vida_util_dias y dias_entrega por prove
               <tr>
                 <td><strong>U5 · Integración y pruebas</strong><br /><span style="color:var(--ink-3);font-size:0.82rem;">Integración funcional y pruebas</span></td>
                 <td><strong>10 %</strong></td>
-                <td>Integración nativa sin duplicar BD ni romper el POS, doble capa RBAC, 8 pruebas unitarias automatizadas (<code>npm test</code>) y matriz de pruebas.</td>
+                <td>Integración nativa sin duplicar BD ni romper el POS, doble capa RBAC, 13 pruebas unitarias automatizadas (<code>npm test</code>) y matriz de pruebas.</td>
               </tr>
               <tr>
                 <td><strong>Documentación y presentación</strong></td>

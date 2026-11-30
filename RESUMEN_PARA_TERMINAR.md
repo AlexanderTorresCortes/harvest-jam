@@ -10,7 +10,7 @@
 Tu documento está **excelente**: tiene una presentación visual muy cuidada, explica con claridad el negocio y la parte técnica, y **cubre los 9 entregables obligatorios y el 100 % de la rúbrica**.
 
 ### ✅ Lo que YA ESTÁ cubierto (no necesitas rehacerlo)
-- **Código ETL + DSS + API + Seguridad RBAC + 8 pruebas unitarias (`npm test`):** 100 % listo.
+- **Código ETL + DSS + API + Seguridad RBAC + 13 pruebas unitarias (`npm test`):** 100 % listo.
 - **Sección 00 (Resumen ejecutivo) y tabla de entregables:** ✅ Listo.
 - **Sección 01 (Planteamiento, problemas, usuarios, frecuencia, alternativas, alcance, justificación y transparencia de datos):** ✅ Completo.
 - **Sección 02 (Diccionario de datos: 5 fuentes, 12 variables de entrada, 10 derivadas, 9 tablas de `etl` y criterios de calidad):** ✅ Completo.
@@ -78,7 +78,7 @@ Abre una terminal (PowerShell) dentro de `c:\Users\Nhigmere\Desktop\harvest-jam-
   npm run etl
   ```
 - **Qué debes revisar antes de capturar:**
-  - Arriba debe verse `pass 8`, `fail 0` (las 8 pruebas en verde ✔).
+  - Arriba debe verse `tests 14`, `pass 13`, `skipped 1`, `fail 0` (13 pruebas en verde ✔ y 1 de integración con PostgreSQL omitida a propósito).
   - Abajo debe verse `✓ Corrida #... terminada (con_rechazos) en ... ms` con las cifras `Leídas · Limpiadas · Imputadas · Cargadas · Rechazadas` y `Fecha de corte de ventas`.
 - **Qué capturar (`Win + Shift + S`):** Toda la salida de la terminal con ambos comandos visibles.
 - **Prueba que aprovechas para verificar aquí (`P-09` · Idempotencia):**
@@ -129,11 +129,11 @@ Abre una terminal (PowerShell) dentro de `c:\Users\Nhigmere\Desktop\harvest-jam-
 - **Dónde ir:** Quédate en **`http://localhost:5173/decisiones`**.
 - **Qué hacer clic:**
   1. Haz clic en la tarjeta **“Demanda +20 %”** (o **“Proveedor +2 días”** — elige la que muestre la insignia amarilla de `X cambios` más clara).
-  2. En el campo **“Presupuesto semanal ($ MXN)”**, escribe **`15000`** (o un monto menor a la *Inversión sugerida* para que varios productos queden fuera de presupuesto).
+  2. En el campo **“Presupuesto semanal ($ MXN)”**, escribe un monto **menor a la *Inversión sugerida*** que aparece arriba (por ejemplo, la mitad) para que varios productos queden fuera de presupuesto. Con `15000` alcanza para todo y no aparece la alerta.
   3. En los filtros de prioridad encima de la tabla, haz clic en **“Crítica”** o **“Alta”** para demostrar también el uso de filtros.
 - **Qué debe verse en la captura:**
   - Las 4 tarjetas de escenarios con el contador de cambios,
-  - El campo de presupuesto con `15000` y el **banner rojo de alerta** indicando cuántos productos quedaron sin cubrir,
+  - El campo de presupuesto con tu monto y el **banner rojo de alerta** indicando cuántos productos quedaron sin cubrir,
   - La tabla filtrada con etiquetas en rojo **`· Fuera de presup.`**
 - **Pruebas que aprovechas para verificar (`P-12` y `P-13`):** Ya comprobaste cambio de escenario y presupuesto restringido → marca **`P-12` = `PASS`** y **`P-13` = `PASS`**.
 
@@ -155,7 +155,7 @@ Abre una terminal (PowerShell) dentro de `c:\Users\Nhigmere\Desktop\harvest-jam-
 ### 📸 Evidencia 6.7 · Fotos de decisión guardadas (trazabilidad)
 - **Dónde ir:** Cierra el modal anterior. (Opcional pero recomendado para validar `P-14` exacto: cierra sesión arriba/abajo e inicia sesión como el comprador **`ricardo_valencia`**, contraseña **`12345`**, y entra a **`/decisiones`**.)
 - **Qué hacer clic:**
-  1. Selecciona un escenario (ej. **Demanda +20 %**) y pon un presupuesto (ej. **`15000`**).
+  1. Selecciona un escenario (ej. **Demanda +20 %**) y pon un presupuesto menor a la inversión sugerida.
   2. Pulsa el botón **“Guardar foto DSS”** (arriba a la derecha).
   3. Baja hasta la parte inferior de la página, al panel **“Fotos de decisión guardadas”**.
 - **Qué capturar:** La parte inferior de `/decisiones` donde se vean juntos el panel **“Fórmulas de indicadores (trazabilidad)”** y **“Fotos de decisión guardadas”** con tu foto recién creada (`#1 · Demanda +20 % (v1)`, fecha/hora, usuario, urgentes y monto sugerido).

@@ -9,6 +9,10 @@
 -- Qué hace:
 --   * Cada 3 días compra lo que se está acabando (al proveedor ligado al
 --     producto en producto_proveedor; si no hay, a "central de frutas").
+--     Las compras son pequeñas, como en una frutería real: se pide cuando
+--     queda menos de ~5 días de venta y se compra para ~6 días. Así, al
+--     terminar, hay productos urgentes, productos bien surtidos y algunos
+--     con exceso, y la pantalla de Decisiones tiene algo que mostrar.
 --   * Cada día registra entre 20 y 38 tickets (más los fines de semana),
 --     de 8:00 a 20:00, casi siempre a "público en general".
 --   * Al final borra de la auditoría los miles de renglones de la carga y
@@ -84,7 +88,8 @@ begin
                        coalesce((select min(pp.id_p) from producto_proveedor pp where pp.codigo = p.codigo), 2003) as id_p
                 from producto p
                 join demo_peso w on w.codigo = p.codigo
-                where p.existencia < w.peso * 3 + 6
+                -- Punto de reorden: ~5 días de venta (cada punto de peso vende ~0.4 kg/día)
+                where p.existencia < w.peso * 2.2 + 1
                 order by 4, 1
             loop
                 if proveedor_actual is distinct from r.id_p then
@@ -97,7 +102,8 @@ begin
                 end if;
 
                 insert into detalle_compra (folio_c, codigo, cantidad, precio_unitario)
-                values (folio_compra, r.codigo, ceil(r.peso * 5 + 8 + random() * r.peso),
+                -- Cantidad: ~6 días de venta, con algo de variación entre compras
+                values (folio_compra, r.codigo, ceil(r.peso * 2.4 + 1 + random() * r.peso * 0.6),
                         round((r.precio_c * (0.92 + random() * 0.16))::numeric, 2));
             end loop;
         end if;

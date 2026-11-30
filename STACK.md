@@ -16,7 +16,7 @@ sobre la misma base de datos **PostgreSQL** (con sus errores corregidos).
 | Interfaz | React | 19.1 | Pantallas y componentes |
 | Interfaz | Vite + `@vitejs/plugin-react` | 7 y 5 | Servidor de desarrollo y compilación |
 | Interfaz | react-icons (íconos Lucide) | 5.7 | Íconos |
-| Pruebas | `node:test` + `node:assert/strict` | Nativo de Node | 8 pruebas unitarias puras del ETL y del módulo DSS |
+| Pruebas | `node:test` + `node:assert/strict` | Nativo de Node | 13 pruebas unitarias puras del ETL y del módulo DSS, más 1 de integración opcional con PostgreSQL |
 | Proyecto | npm workspaces | El npm que viene con Node | Un solo `npm install` para `server` y `client` |
 
 En total son 2 dependencias en el servidor y 3 en la interfaz (más 2 de
@@ -123,7 +123,7 @@ El funcionamiento detallado del ETL vive en [`docs/MANUAL_FUNCIONAMIENTO_ETL.md`
 | `npm run dss:init` | Aplica `07_dss.sql` sobre una base existente sin borrar datos y corre la primera carga del ETL |
 | `npm run etl` | Ejecuta el ETL en modo `completo` desde la terminal |
 | `npm run etl:prueba` | Ejecuta el ETL en modo `prueba` (anomalías controladas sin alterar tablas limpias) |
-| `npm test` | Ejecuta las 8 pruebas unitarias (`server/test/*.test.js`) sin requerir PostgreSQL |
+| `npm test` | Ejecuta las 13 pruebas unitarias (`server/test/*.test.js`) sin requerir PostgreSQL; la de integración se reporta como omitida (`skipped 1`) |
 | `npm run dev` | Levanta la API en el puerto 3001 y la interfaz en http://localhost:5173 |
 | `npm run build` | Compila la interfaz en `client/dist` |
 | `npm start` | Levanta la API, que también sirve la interfaz compilada, en http://localhost:3001 |

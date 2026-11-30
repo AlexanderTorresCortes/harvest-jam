@@ -1,6 +1,6 @@
 # Paso a Paso Final para Dejar el Proyecto al 100 %
 
-> **Ya quedaron actualizados en el repositorio:** `README.md`, `STACK.md`, `docs/MANUAL_FUNCIONAMIENTO_ETL.md`, `docs/explicacion.html` y el código completo (ETL + DSS + 8/8 pruebas unitarias).
+> **Ya quedaron actualizados en el repositorio:** `README.md`, `STACK.md`, `docs/MANUAL_FUNCIONAMIENTO_ETL.md`, `docs/explicacion.html` y el código completo (ETL + DSS + 13/13 pruebas unitarias).
 >
 > Aquí tienes **únicamente lo que falta hacer manualmente** (en orden exacto) para entregar el proyecto completo y sin cabos sueltos.
 
@@ -36,7 +36,7 @@
      npm test
      npm run etl
      ```
-  2. **Captura:** la salida completa donde se vea `pass 8`, `fail 0` arriba y `✓ Corrida #...` con `Leídas · Limpiadas · Imputadas · Cargadas · Rechazadas` abajo.
+  2. **Captura:** la salida completa donde se vea `tests 14`, `pass 13`, `skipped 1`, `fail 0` arriba y `✓ Corrida #...` con `Leídas · Limpiadas · Imputadas · Cargadas · Rechazadas` abajo.
   3. **Para `P-09`:** corre `npm run etl` una segunda vez y confirma que `Cargadas` dé exactamente el mismo número (cero duplicados) → anota **`PASS`** en `P-09`.
 
 - [ ] **Evidencia 6.2 (`http://localhost:5173/etl` — corrida completa):**
@@ -57,7 +57,7 @@
 
 - [ ] **Evidencia 6.5 (`http://localhost:5173/decisiones` — escenarios y presupuesto) + Pruebas `P-12` y `P-13`:**
   1. Haz clic en **«Demanda +20 %»** (o **«Proveedor +2 días»**, la que muestre el contador `X cambios` más claro).
-  2. En **Presupuesto semanal ($ MXN)** escribe **`15000`** (o un monto menor a la inversión sugerida para que queden productos sin cubrir).
+  2. En **Presupuesto semanal ($ MXN)** escribe un monto **menor a la inversión sugerida** que aparece arriba (por ejemplo, la mitad) para que queden productos sin cubrir. Con `15000` alcanza para todo y no aparece la alerta.
   3. Filtra la tabla por **«Crítica»** o **«Alta»**.
   4. **Captura:** las 4 tarjetas de escenarios con cambios, la alerta roja de presupuesto y la tabla filtrada con etiquetas `· Fuera de presup.` → anota **`PASS`** en `P-12` y `P-13`.
 
@@ -67,7 +67,7 @@
 
 - [ ] **Evidencia 6.7 (`http://localhost:5173/decisiones` — foto guardada) + Prueba `P-14`:**
   1. Cierra sesión e inicia como comprador: **`ricardo_valencia`** / contraseña **`12345`**.
-  2. Entra a `/decisiones`, elige **Demanda +20 %**, pon presupuesto **`15000`** y pulsa **«Guardar foto DSS»** (arriba a la derecha).
+  2. Entra a `/decisiones`, elige **Demanda +20 %**, pon un presupuesto menor a la inversión sugerida y pulsa **«Guardar foto DSS»** (arriba a la derecha).
   3. Baja al final de la pantalla y **captura** los paneles **«Fórmulas de indicadores (trazabilidad)»** y **«Fotos de decisión guardadas»** mostrando la foto recién guardada → anota **`PASS`** en `P-14`.
 
 - [ ] **Evidencia 6.8 (`http://localhost:5173/decisiones` — acceso denegado) + Prueba `P-15`:**
