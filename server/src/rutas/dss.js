@@ -3,7 +3,7 @@ import { Router } from 'express';
 import * as dssDao from '../dao/dss.js';
 import { compararEscenarios } from '../dss/escenarios.js';
 import { DEFINICION_INDICADORES } from '../dss/indicadores.js';
-import { evaluarReabastecimiento, PARAMETROS_DEFECTO } from '../dss/modelo.js';
+import { evaluarReabastecimiento, normalizarPesos, PARAMETROS_DEFECTO } from '../dss/modelo.js';
 import { requiere, ruta } from '../middleware.js';
 import { PERMISOS as P } from '../permisos.js';
 
@@ -20,7 +20,28 @@ function leerOpcionesEscenario(origen, paramsBd) {
   const presRaw = origen.presupuesto;
   const presupuesto = presRaw === undefined || presRaw === null || presRaw === ''
     ? null
-    : Math.max(Number(presRaw) || 0, 0);
+    : Math.round(numAcotado(presRaw, 0, 0, 9_999_999_999.99) * 100) / 100;
+
+  const hayPesos = ['pesoUrgencia', 'pesoDemanda', 'pesoMargen', 'pesoBrecha']
+    .some((c) => origen[c] !== undefined && origen[c] !== null && origen[c] !== '');
+  let pesos = base.pesos;
+  if (hayPesos) {
+    const raw = {
+      urgencia: origen.pesoUrgencia,
+      demanda: origen.pesoDemanda,
+      margen: origen.pesoMargen,
+      brecha: origen.pesoBrecha,
+    };
+    const algunoMayorAUno = Object.values(raw).some(
+      (v) => v !== undefined && v !== null && v !== '' && Number(v) > 1,
+    );
+    const escala = algunoMayorAUno ? 100 : 1;
+    const pesosAcotados = Object.fromEntries(Object.entries(raw).map(([clave, valor]) => [
+      clave,
+      numAcotado(valor, base.pesos[clave] * escala, 0, escala),
+    ]));
+    pesos = normalizarPesos(pesosAcotados, base.pesos);
+  }
 
   return {
     ...base,
@@ -30,15 +51,17 @@ function leerOpcionesEscenario(origen, paramsBd) {
     coberturaObjetivo: Math.round(numAcotado(origen.coberturaObjetivo, base.coberturaObjetivo, 1, 30)),
     minDiasVentas: Math.round(numAcotado(origen.minDiasVentas, base.minDiasVentas, 1, 28)),
     presupuesto,
+    pesos,
   };
 }
 
 router.get('/analisis', requiere(P.VER_DSS), ruta(async (req, res) => {
-  const [productos, paramsBd, corridasEtl, corridasDss] = await Promise.all([
+  const [productos, paramsBd, corridasEtl, corridasDss, lotesParaRevisar] = await Promise.all([
     dssDao.leerResumenProductos(req.consultar),
     dssDao.leerParametrosDss(req.consultar),
-    dssDao.listarCorridasEtl(req.consultar, 5),
+    dssDao.listarCorridasEtl(req.consultar, 1, { soloCargasValidas: true }),
     dssDao.listarCorridasDss(req.consultar, 8),
+    dssDao.listarLotesParaRevisar(req.consultar),
   ]);
 
   const opciones = leerOpcionesEscenario(req.query, paramsBd);
@@ -49,16 +72,18 @@ router.get('/analisis', requiere(P.VER_DSS), ruta(async (req, res) => {
     extraEntrega: 0,
   });
 
-  const ultimaCompleta = corridasEtl.find((c) => c.modo === 'completo') ?? null;
+  const ultimaCompleta = corridasEtl[0] ?? null;
 
   res.json({
     etlListo: productos.length > 0,
     fechaCorte: productos[0]?.fechaCorte ?? ultimaCompleta?.fechaCorte ?? null,
     ultimaCorridaEtl: ultimaCompleta,
+    pesosBase: normalizarPesos(paramsBd?.pesos),
     definicionIndicadores: DEFINICION_INDICADORES,
     evaluacion,
     escenarios,
     corridasGuardadas: corridasDss,
+    lotesParaRevisar,
   });
 }));
 

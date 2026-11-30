@@ -23,6 +23,17 @@ const prodEjemploGuia = {
   ventanaDias: 28,
 };
 
+test('El redondeo de un pedido fraccionable respeta el tope por vida útil', () => {
+  const { recomendaciones: [r] } = evaluarReabastecimiento([{
+    ...prodEjemploGuia,
+    existencia: 0,
+    demandaDiariaBase: 0.6,
+    vidaUtilDias: 2,
+  }]);
+  assert.equal(r.cantidadSugerida, 1);
+  assert.equal(r.limitadaPorVidaUtil, true);
+});
+
 test('Ejemplo de la guía: 12 u, 4/día, entrega 5 días → cobertura 3.0, margen -2, Crítica', () => {
   const ind = calcularIndicadoresProducto({
     existencia: 12,
@@ -102,6 +113,23 @@ test('Escenarios comparan 4 casos y el orden es reproducible', () => {
   assert.deepEqual(r1.recomendaciones, r2.recomendaciones);
 });
 
+test('Una alerta por stock bajo el mínimo explica cuándo la cobertura ya alcanza', () => {
+  const { recomendaciones: [chayote] } = evaluarReabastecimiento([{
+    ...prodEjemploGuia,
+    descripcion: 'Chayote sin espina',
+    existencia: 12.5,
+    demandaDiariaBase: 1.15,
+    diasEntrega: 2,
+    stockMinimo: 16,
+    vidaUtilDias: 12,
+  }]);
+
+  assert.equal(chayote.prioridad, 'alta');
+  assert.equal(chayote.cantidadSugerida, 0);
+  assert.equal(chayote.etiquetaPrioridad, 'Monitorear inventario');
+  assert.match(chayote.explicacion, /no requiere compra/);
+});
+
 test('Liquidación por merma sugiere rebaja progresiva y jamás por debajo del costo', () => {
   // Suave: cobertura 12 d vs vida 10 d (ratio 1.2) → conserva 60% del margen
   const suave = {
@@ -137,4 +165,52 @@ test('Liquidación por merma sugiere rebaja progresiva y jamás por debajo del c
   assert.equal(mapa.get(5062).capitalEnRiesgo, 2500);
   assert.equal(mapa.get(5062).recuperacionEstimada, 2500);
   assert.ok(res.resumen.capitalEnRiesgoMerma > 0);
+
+  const { recomendaciones: [manojos] } = evaluarReabastecimiento([{
+    ...remate,
+    unidadMedida: 'manojo',
+    demandaDiariaBase: 5.05,
+  }]);
+  assert.equal(manojos.liquidacion.unidadesEnRiesgo, 125);
+});
+
+test('Cambiar los 4 criterios (pesos) normaliza a 100 % y modifica puntaje y orden dentro de la misma prioridad', () => {
+  const altoMargen = {
+    ...prodEjemploGuia,
+    codigo: 5070,
+    descripcion: 'Mango ataulfo',
+    existencia: 8,
+    stockMinimo: 10,
+    demandaDiariaBase: 2,
+    diasEntrega: 2, // cobertura 4d -> alta (<= 2 o < 10)
+    precioC: 10,
+    precioV: 50, // margen 80%
+  };
+  const altaDemanda = {
+    ...prodEjemploGuia,
+    codigo: 5071,
+    descripcion: 'Jitomate',
+    existencia: 8,
+    stockMinimo: 10,
+    demandaDiariaBase: 6,
+    diasEntrega: 2, // cobertura 1.33d -> critica (margenEntrega -0.67); usemos diasEntrega 1 -> cobertura 1.33d -> alta (<10)
+    precioC: 25,
+    precioV: 30, // margen 16.7%
+  };
+  altaDemanda.diasEntrega = 1;
+
+  // Priorizando demanda (80% demanda, 5% margen) gana Jitomate
+  const porDemanda = evaluarReabastecimiento([altoMargen, altaDemanda], {
+    pesos: { urgencia: 10, demanda: 80, margen: 5, brecha: 5 },
+  });
+  assert.equal(porDemanda.recomendaciones[0].codigo, 5071);
+  const sumaPesos = Object.values(porDemanda.parametros.pesos).reduce((a, b) => a + b, 0);
+  assert.ok(Math.abs(sumaPesos - 1) < 0.001);
+
+  // Priorizando margen (5% demanda, 80% margen) gana Mango ataulfo
+  const porMargen = evaluarReabastecimiento([altoMargen, altaDemanda], {
+    pesos: { urgencia: 10, demanda: 5, margen: 80, brecha: 5 },
+  });
+  assert.equal(porMargen.recomendaciones[0].codigo, 5070);
+  assert.notEqual(porDemanda.recomendaciones[0].puntaje, porMargen.recomendaciones[0].puntaje);
 });

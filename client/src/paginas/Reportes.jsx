@@ -1,8 +1,8 @@
 // Reportes y analítica ejecutiva: tendencias, rentabilidad, productos, equipo, clientes e historial de tickets.
 import { useEffect, useMemo, useState } from 'react';
 import {
-  LuAward, LuCalendarRange, LuChartColumn, LuChevronDown, LuClock, LuDownload, LuPackage, LuPrinter,
-  LuReceipt, LuShoppingBag, LuSparkles, LuTrendingUp, LuUsers, LuWallet, LuX,
+  LuArrowUpRight, LuCalendarRange, LuChartColumn, LuChevronDown, LuDownload, LuPackage, LuPackagePlus, LuPrinter,
+  LuReceipt, LuShoppingBag, LuSparkles, LuTrendingUp, LuWallet, LuX, LuUsers,
 } from 'react-icons/lu';
 import { api } from '../api.js';
 import { useSesion } from '../auth.jsx';
@@ -134,23 +134,17 @@ function VentasDetalladas({ paramsRango, etiquetaPeriodo, alExportar, exportando
 }
 
 const KPI_REP_META = {
+  hoy: {
+    icono: LuWallet,
+    tono: 'oro',
+    titulo: 'Ventas de hoy',
+    subtitulo: 'Importe vendido y ganancia bruta estimada al costo actual.',
+  },
   ingresos: {
     icono: LuTrendingUp,
-    tono: 'oro',
-    titulo: 'Análisis de ingresos del periodo',
-    subtitulo: 'Comparativo contra el periodo inmediato anterior y ritmo promedio.',
-  },
-  margen: {
-    icono: LuWallet,
     tono: 'ok',
-    titulo: 'Rentabilidad y utilidad estimada',
-    subtitulo: 'Diferencia entre ingresos de caja y costo actual de la mercancía vendida.',
-  },
-  ventas: {
-    icono: LuReceipt,
-    tono: 'info',
-    titulo: 'Ritmo de tickets y clientela',
-    subtitulo: 'Comportamiento de cobros en mostrador, ticket promedio y hora pico.',
+    titulo: 'Ingresos y margen del periodo',
+    subtitulo: 'Comparativo contra el periodo anterior y utilidad estimada.',
   },
   compras: {
     icono: LuShoppingBag,
@@ -161,8 +155,8 @@ const KPI_REP_META = {
   inventario: {
     icono: LuPackage,
     tono: 'critico',
-    titulo: 'Salud actual del inventario',
-    subtitulo: 'Valor en bodega al día de hoy y productos por debajo del mínimo.',
+    titulo: 'Productos por surtir hoy',
+    subtitulo: 'Semáforo de inventario actual para reabastecer a tiempo.',
   },
 };
 
@@ -173,17 +167,17 @@ function PanelKpiReporte({
   horaPico,
   formatoSerie,
   puedeProductos,
+  puedeComprar,
   alCerrar,
   alCambiarTab,
 }) {
   const meta = kpiActivo ? KPI_REP_META[kpiActivo] : null;
   const Icono = meta?.icono ?? LuSparkles;
   const r = datos?.resumen;
+  const hoy = datos?.hoy;
   const inv = datos?.inventario;
   const puntosActivos = datos?.serie?.puntos?.filter((p) => p.ventas > 0) ?? [];
   const promedioPorJornada = puntosActivos.length ? r.ingresos / puntosActivos.length : 0;
-  const costoVendido = Math.max(0, (r?.ingresos ?? 0) - (r?.margenEstimado ?? 0));
-  const utilidadPorTicket = r?.ventas ? r.margenEstimado / r.ventas : 0;
   const gastoPorCompra = r?.compras?.compras ? r.compras.gasto / r.compras.compras : 0;
 
   return (
@@ -202,15 +196,16 @@ function PanelKpiReporte({
                 </div>
               </div>
               <div className="dss-kpi-panel__acciones">
+                {kpiActivo === 'hoy' && puedeComprar && (
+                  <Link to="/compras/nueva" className="boton boton--primario boton--chico">
+                    <LuPackagePlus className="boton__icono" aria-hidden="true" />
+                    Hacer pedido
+                  </Link>
+                )}
                 {kpiActivo === 'inventario' && puedeProductos && (
                   <Link to="/productos" className="boton boton--secundario boton--chico">
                     Ir a Productos
                   </Link>
-                )}
-                {kpiActivo === 'ventas' && (
-                  <Boton variante="secundario" talla="chico" onClick={() => { alCambiarTab('tickets'); alCerrar(); }}>
-                    Ver tickets
-                  </Boton>
                 )}
                 {kpiActivo === 'inventario' && (
                   <Boton variante="secundario" talla="chico" onClick={() => { alCambiarTab('productos'); alCerrar(); }}>
@@ -224,6 +219,31 @@ function PanelKpiReporte({
             </header>
 
             <div className="rep-kpi-detalle-grid">
+              {kpiActivo === 'hoy' && (
+                <>
+                  <div className="rep-mini-card">
+                    <span>Vendido hoy ({datos.hoyFecha ? fechaCorta(datos.hoyFecha) : 'hoy'})</span>
+                    <strong className="numeros" style={{ color: 'var(--accent-bright)' }}>{moneda(hoy?.ingresos ?? 0)}</strong>
+                    <small>{plural(hoy?.ventas ?? 0, 'ticket cobrado', 'tickets cobrados')}</small>
+                  </div>
+                  <div className="rep-mini-card">
+                    <span>Ganancia bruta estimada</span>
+                    <strong className="numeros" style={{ color: 'var(--success-text)' }}>{moneda(hoy?.margenEstimado ?? 0)}</strong>
+                    <small>{porcentaje(hoy?.margenPct ?? 0, 1)} de rentabilidad hoy</small>
+                  </div>
+                  <div className="rep-mini-card">
+                    <span>Ticket promedio hoy</span>
+                    <strong className="numeros">{moneda(hoy?.ticketPromedio ?? 0)}</strong>
+                    <small>Importe medio por cliente hoy</small>
+                  </div>
+                  <div className="rep-mini-card">
+                    <span>Hora pico del periodo</span>
+                    <strong className="numeros">{horaPico ? `${horaPico.hora}:00 – ${horaPico.hora + 1}:00` : '—'}</strong>
+                    <small>{horaPico ? `${plural(horaPico.ventas, 'ticket', 'tickets')} en esa franja` : 'Sin datos'}</small>
+                  </div>
+                </>
+              )}
+
               {kpiActivo === 'ingresos' && (
                 <>
                   <div className="rep-mini-card">
@@ -232,11 +252,9 @@ function PanelKpiReporte({
                     <small>{datos.anterior ? `${fechaCorta(datos.anterior.desde)} – ${fechaCorta(datos.anterior.hasta)}` : 'Sin comparativo'}</small>
                   </div>
                   <div className="rep-mini-card">
-                    <span>Diferencia neta</span>
-                    <strong className="numeros" style={{ color: r.ingresos - (r.ingresosAnterior ?? 0) >= 0 ? 'var(--success-text)' : 'var(--danger-text)' }}>
-                      {r.ingresos - (r.ingresosAnterior ?? 0) >= 0 ? '+' : '−'}{monedaRedonda(Math.abs(r.ingresos - (r.ingresosAnterior ?? 0)))}
-                    </strong>
-                    <small>Respecto al periodo previo</small>
+                    <span>Utilidad estimada</span>
+                    <strong className="numeros" style={{ color: 'var(--success-text)' }}>{monedaRedonda(r.margenEstimado)}</strong>
+                    <small>{porcentaje(r.margenPct ?? 0, 1)} de margen bruto</small>
                   </div>
                   <div className="rep-mini-card">
                     <span>Mejor jornada</span>
@@ -246,59 +264,9 @@ function PanelKpiReporte({
                     <small>{mejorPunto ? `${formatoSerie(mejorPunto.periodo)} · ${plural(mejorPunto.ventas, 'venta', 'ventas')}` : 'Sin ventas'}</small>
                   </div>
                   <div className="rep-mini-card">
-                    <span>Promedio por jornada activa</span>
+                    <span>Promedio / jornada activa</span>
                     <strong className="numeros">{monedaRedonda(promedioPorJornada)}</strong>
-                    <small>{plural(puntosActivos.length, 'jornada con venta', 'jornadas con venta')}</small>
-                  </div>
-                </>
-              )}
-
-              {kpiActivo === 'margen' && (
-                <>
-                  <div className="rep-mini-card">
-                    <span>Rentabilidad bruta</span>
-                    <strong className="numeros" style={{ color: 'var(--success-text)' }}>{porcentaje(r.margenPct ?? 0, 1)}</strong>
-                    <small>De cada $100 vendidos, quedan {moneda(r.margenPct ?? 0)}</small>
-                  </div>
-                  <div className="rep-mini-card">
-                    <span>Costo de mercancía vendida</span>
-                    <strong className="numeros">{monedaRedonda(costoVendido)}</strong>
-                    <small>Calculado al costo actual</small>
-                  </div>
-                  <div className="rep-mini-card">
-                    <span>Utilidad promedio / ticket</span>
-                    <strong className="numeros" style={{ color: 'var(--accent-bright)' }}>{moneda(utilidadPorTicket)}</strong>
-                    <small>Sobre {plural(r.ventas, 'ticket', 'tickets')}</small>
-                  </div>
-                  <div className="rep-mini-card">
-                    <span>Margen periodo anterior</span>
-                    <strong className="numeros">{monedaRedonda(r.margenAnterior ?? 0)}</strong>
-                    <small>{r.variacionMargen !== null && r.variacionMargen !== undefined ? `Variación ${r.variacionMargen >= 0 ? '+' : '−'}${Math.abs(r.variacionMargen)} %` : 'Sin comparativo'}</small>
-                  </div>
-                </>
-              )}
-
-              {kpiActivo === 'ventas' && (
-                <>
-                  <div className="rep-mini-card">
-                    <span>Ticket promedio</span>
-                    <strong className="numeros" style={{ color: 'var(--accent-bright)' }}>{moneda(r.ticketPromedio)}</strong>
-                    <small>{r.variacionTicket !== null && r.variacionTicket !== undefined ? `${r.variacionTicket >= 0 ? '+' : '−'}${Math.abs(r.variacionTicket)} % vs. periodo anterior` : 'Importe medio por cobro'}</small>
-                  </div>
-                  <div className="rep-mini-card">
-                    <span>Hora pico de caja</span>
-                    <strong className="numeros">{horaPico ? `${horaPico.hora}:00 – ${horaPico.hora + 1}:00` : '—'}</strong>
-                    <small>{horaPico ? `${plural(horaPico.ventas, 'ticket cobrado', 'tickets cobrados')} en esa franja` : 'Sin ventas'}</small>
-                  </div>
-                  <div className="rep-mini-card">
-                    <span>Clientes registrados</span>
-                    <strong className="numeros">{numero(r.clientes)}</strong>
-                    <small>Clientes con cuenta que compraron</small>
-                  </div>
-                  <div className="rep-mini-card">
-                    <span>Tickets periodo anterior</span>
-                    <strong className="numeros">{numero(r.ventasAnterior ?? 0)}</strong>
-                    <small>Comparativo directo del mismo lapso</small>
+                    <small>{plural(puntosActivos.length, 'jornada', 'jornadas')} · {numero(r.ventas)} tickets</small>
                   </div>
                 </>
               )}
@@ -306,7 +274,7 @@ function PanelKpiReporte({
               {kpiActivo === 'compras' && (
                 <>
                   <div className="rep-mini-card">
-                    <span>Balance neto (Ventas − Compras)</span>
+                    <span>Ventas menos compras</span>
                     <strong className="numeros" style={{ color: (r.balanceNeto ?? 0) >= 0 ? 'var(--success-text)' : 'var(--danger-text)' }}>
                       {(r.balanceNeto ?? 0) >= 0 ? '+' : '−'}{monedaRedonda(Math.abs(r.balanceNeto ?? 0))}
                     </strong>
@@ -333,28 +301,30 @@ function PanelKpiReporte({
               {kpiActivo === 'inventario' && inv && (
                 <>
                   <div className="rep-mini-card">
-                    <span>Valor total en bodega</span>
-                    <strong className="numeros" style={{ color: 'var(--accent-bright)' }}>{monedaRedonda(inv.valorCosto)}</strong>
-                    <small>Valuado a costo de compra</small>
-                  </div>
-                  <div className="rep-mini-card">
-                    <span>Catálogo activo</span>
-                    <strong className="numeros">{numero(inv.productos)}</strong>
-                    <small>Productos registrados</small>
-                  </div>
-                  <div className="rep-mini-card">
-                    <span>Agotados hoy</span>
+                    <span>Agotados hoy (Rojo)</span>
                     <strong className="numeros" style={{ color: inv.agotados > 0 ? 'var(--danger-text)' : 'var(--success-text)' }}>
                       {numero(inv.agotados)}
                     </strong>
                     <small>{inv.agotados > 0 ? 'Requieren surtido inmediato' : 'Ningún producto en cero'}</small>
                   </div>
                   <div className="rep-mini-card">
-                    <span>Con stock bajo (≤ {datos.stockBajo.umbral})</span>
+                    <span>Por acabarse (Ámbar ≤ {datos.stockBajo.umbral})</span>
                     <strong className="numeros" style={{ color: inv.bajos > 0 ? 'var(--accent-bright)' : 'var(--success-text)' }}>
                       {numero(inv.bajos)}
                     </strong>
                     <small>Productos cerca de acabarse</small>
+                  </div>
+                  <div className="rep-mini-card">
+                    <span>Bien surtidos (Verde)</span>
+                    <strong className="numeros" style={{ color: 'var(--success-text)' }}>
+                      {numero(Math.max(inv.productos - inv.agotados - inv.bajos, 0))}
+                    </strong>
+                    <small>De {numero(inv.productos)} productos activos</small>
+                  </div>
+                  <div className="rep-mini-card">
+                    <span>Valor total en bodega</span>
+                    <strong className="numeros" style={{ color: 'var(--accent-bright)' }}>{monedaRedonda(inv.valorCosto)}</strong>
+                    <small>Valuado a costo de compra</small>
                   </div>
                 </>
               )}
@@ -421,8 +391,11 @@ export default function Reportes() {
   };
 
   const r = datos?.resumen;
+  const hoy = datos?.hoy;
   const inv = datos?.inventario;
   const formatoSerie = etiquetaPeriodoSerie(datos?.serie.granularidad);
+  const saludables = inv ? Math.max(inv.productos - inv.agotados - inv.bajos, 0) : 0;
+  const masVendidosHoy = datos?.masVendidosHoy ?? [];
 
   const horas = useMemo(() => {
     if (!datos) return [];
@@ -444,17 +417,13 @@ export default function Reportes() {
     return top && top.ingresos > 0 ? top : null;
   }, [datos]);
 
-  const productoLider = datos?.masVendidos?.[0] ?? null;
-  const categoriaLider = datos?.categorias?.[0] ?? null;
-  const totalCategorias = (datos?.categorias ?? []).reduce((s, c) => s + c.ingresos, 0);
-
   const alternarKpi = (id) => setKpiActivo((actual) => (actual === id ? null : id));
 
   return (
     <div className="pagina">
       <CabeceraPagina
-        titulo="Reportes y analítica"
-        descripcion={datos ? `Panorama completo del ${fecha(datos.desde)} al ${fecha(datos.hasta)}.` : 'Indicadores, tendencias y ventas del periodo que elijas.'}
+        titulo="Reportes"
+        descripcion={datos ? `Periodo del ${fecha(datos.desde)} al ${fecha(datos.hasta)}` : 'Ventas, compras e inventario'}
         acciones={
           <>
             <Boton variante="secundario" icono={LuPrinter} onClick={() => window.print()}>
@@ -530,43 +499,35 @@ export default function Reportes() {
 
       {datos && r && (
         <div className={`reportes ${cargando ? 'recargando' : ''}`}>
-          {/* 5 KPIs ejecutivos interactivos + panel desplegable animado */}
+          {/* 4 KPIs cortos y accionables + panel desplegable */}
           <div className="dss-kpis-bloque">
-            <div className="cifras cifras--fila dss-kpis lujo-brillo" role="region" aria-label="Indicadores financieros interactivos">
+            <div className="cifras cifras--fila dss-kpis lujo-brillo" role="region" aria-label="Indicadores clave de reportes">
               {[
                 {
-                  id: 'ingresos',
+                  id: 'hoy',
                   principal: true,
-                  etiqueta: 'Ingresos',
+                  etiqueta: 'Ventas de hoy',
+                  valor: <ContadorAnimado valor={hoy?.ingresos ?? 0} formato={moneda} />,
+                  detalle: `Ganancia bruta est. ${moneda(hoy?.margenEstimado ?? 0)}`,
+                },
+                {
+                  id: 'ingresos',
+                  etiqueta: `Ingresos (${etiquetaPeriodo})`,
                   valor: <ContadorAnimado valor={r.ingresos} formato={monedaRedonda} />,
                   variacion: r.variacionIngresos,
-                  detalle: 'vs. periodo anterior',
-                },
-                {
-                  id: 'margen',
-                  etiqueta: 'Margen estimado',
-                  valor: <ContadorAnimado valor={r.margenEstimado} formato={monedaRedonda} />,
-                  variacion: r.variacionMargen,
-                  detalle: `${porcentaje(r.margenPct ?? 0, 1)} rentabilidad`,
-                },
-                {
-                  id: 'ventas',
-                  etiqueta: 'Tickets cobrados',
-                  valor: <ContadorAnimado valor={r.ventas} formato={numero} />,
-                  variacion: r.variacionVentas,
-                  detalle: `Promedio ${moneda(r.ticketPromedio)}`,
+                  detalle: `${porcentaje(r.margenPct ?? 0, 1)} utilidad (${monedaRedonda(r.margenEstimado)})`,
                 },
                 {
                   id: 'compras',
-                  etiqueta: 'Gasto en compras',
-                  valor: <ContadorAnimado valor={r.compras.gasto} formato={monedaRedonda} />,
-                  detalle: `${plural(r.compras.compras, 'compra', 'compras')} · neto ${(r.balanceNeto ?? 0) >= 0 ? '+' : '−'}${monedaRedonda(Math.abs(r.balanceNeto ?? 0))}`,
+                  etiqueta: 'Ventas menos compras',
+                  valor: <ContadorAnimado valor={r.balanceNeto ?? 0} formato={monedaRedonda} />,
+                  detalle: `${plural(r.compras.compras, 'compra', 'compras')} · gasto ${monedaRedonda(r.compras.gasto)}`,
                 },
                 {
                   id: 'inventario',
-                  etiqueta: 'Valor en bodega',
-                  valor: <ContadorAnimado valor={inv?.valorCosto ?? 0} formato={monedaRedonda} />,
-                  detalle: `${numero((inv?.agotados ?? 0) + (inv?.bajos ?? 0))} alertas de stock hoy`,
+                  etiqueta: 'Por surtir hoy',
+                  valor: <ContadorAnimado valor={(inv?.agotados ?? 0) + (inv?.bajos ?? 0)} formato={numero} />,
+                  detalle: `${inv?.agotados ?? 0} agotados · ${inv?.bajos ?? 0} por acabarse`,
                 },
               ].map((k) => {
                 const abierto = kpiActivo === k.id;
@@ -599,67 +560,21 @@ export default function Reportes() {
               horaPico={horaPico}
               formatoSerie={formatoSerie}
               puedeProductos={puede('VER_PRODUCTOS')}
+              puedeComprar={puede('CREAR_COMPRAS')}
               alCerrar={() => setKpiActivo(null)}
               alCambiarTab={setTabActiva}
             />
           </div>
 
-          {/* Franja de hallazgos clave del periodo (resumen ejecutivo en 1 vistazo) */}
-          <div className="rep-insights dss-stagger" aria-label="Hallazgos clave del periodo">
-            <div className="rep-insight">
-              <span className="rep-insight__icono" aria-hidden="true"><LuSparkles /></span>
-              <div>
-                <span className="rep-insight__etq">Mejor jornada</span>
-                <strong className="rep-insight__val numeros">
-                  {mejorPunto ? `${formatoSerie(mejorPunto.periodo)} · ${monedaRedonda(mejorPunto.ingresos)}` : 'Sin ventas'}
-                </strong>
-              </div>
-            </div>
-
-            <div className="rep-insight">
-              <span className="rep-insight__icono" aria-hidden="true"><LuClock /></span>
-              <div>
-                <span className="rep-insight__etq">Hora pico</span>
-                <strong className="rep-insight__val numeros">
-                  {horaPico ? `${horaPico.hora}:00 – ${horaPico.hora + 1}:00 (${horaPico.ventas} tickets)` : 'Sin datos'}
-                </strong>
-              </div>
-            </div>
-
-            <div className="rep-insight">
-              <span className="rep-insight__icono" aria-hidden="true"><LuAward /></span>
-              <div>
-                <span className="rep-insight__etq">Producto estrella</span>
-                <strong className="rep-insight__val">
-                  {productoLider
-                    ? `${capitalizar(productoLider.descripcion)} (${r.ingresos > 0 ? porcentaje((productoLider.importe / r.ingresos) * 100, 0) : '0 %'})`
-                    : 'Sin ventas'}
-                </strong>
-              </div>
-            </div>
-
-            <div className="rep-insight">
-              <span className="rep-insight__icono" aria-hidden="true"><LuTrendingUp /></span>
-              <div>
-                <span className="rep-insight__etq">Categoría líder</span>
-                <strong className="rep-insight__val">
-                  {categoriaLider && totalCategorias > 0
-                    ? `${capitalizar(categoriaLider.categoria)} (${porcentaje((categoriaLider.ingresos / totalCategorias) * 100, 0)})`
-                    : 'Sin datos'}
-                </strong>
-              </div>
-            </div>
-          </div>
-
           {/* Barra de navegación estructurada por 4 secciones */}
           <nav className="dss-tabs-barra" role="tablist" aria-label="Secciones de reportes">
             {[
-              { id: 'resumen', etiqueta: 'Tendencias', icono: LuChartColumn, conteo: `${datos.serie.puntos.length} pts`, tono: 'oro' },
+              { id: 'resumen', etiqueta: 'Resumen', icono: LuChartColumn, conteo: plural(hoy?.ventas ?? 0, 'ticket hoy', 'tickets hoy'), tono: 'oro' },
               {
                 id: 'productos',
-                etiqueta: 'Productos y stock',
+                etiqueta: 'Stock y ventas',
                 icono: LuPackage,
-                conteo: datos.stockBajo.productos.length > 0 ? `${datos.stockBajo.productos.length} bajos` : 'Stock OK',
+                conteo: datos.stockBajo.productos.length > 0 ? `${datos.stockBajo.productos.length} por surtir` : 'Stock OK',
                 tono: datos.stockBajo.productos.length > 0 ? 'aviso' : 'neutro',
               },
               { id: 'equipo', etiqueta: 'Equipo y clientes', icono: LuUsers, conteo: `${datos.empleados.length + datos.clientesFrecuentes.length}`, tono: 'neutro' },
@@ -686,9 +601,113 @@ export default function Reportes() {
             })}
           </nav>
 
-          {/* SECCIÓN 1: TENDENCIAS Y HORARIOS */}
+          {/* SECCIÓN 1: VISTAS RÁPIDAS ARRIBA + GRÁFICA DE INGRESOS POR DÍA ABAJO */}
           {tabActiva === 'resumen' && (
             <div key="rep-resumen" className="dss-vista-etapa">
+              <div className="reportes__rejilla reportes__rejilla--estirar">
+                {/* Vista rápida 1: Lo más vendido hoy y dinero ganado hoy */}
+                <Panel
+                  titulo="Lo más vendido hoy"
+                  descripcion={`${fechaCorta(datos.hoyFecha)} · Hasta 5 productos por importe vendido`}
+                  acciones={puede('CREAR_COMPRAS') && (
+                    <Link to="/compras/nueva" className="boton boton--primario boton--chico">
+                      <LuPackagePlus className="boton__icono" aria-hidden="true" />
+                      Hacer pedido
+                    </Link>
+                  )}
+                >
+                  <div className="rep-caja-hoy">
+                    <div>
+                      <span className="rep-caja-hoy__etq">Total vendido</span>
+                      <strong className="rep-caja-hoy__val numeros">{moneda(hoy?.ingresos ?? 0)}</strong>
+                    </div>
+                    <div className="rep-caja-hoy__meta numeros">
+                      <span>Ganancia bruta est. <strong>{moneda(hoy?.margenEstimado ?? 0)}</strong></span>
+                      <span>{plural(hoy?.ventas ?? 0, 'ticket hoy', 'tickets hoy')}</span>
+                    </div>
+                  </div>
+
+                  {masVendidosHoy.length ? (
+                    <BarrasRanking
+                      datos={masVendidosHoy.map((p) => ({ ...p, nombre: capitalizar(p.descripcion) }))}
+                      campoEtiqueta="nombre"
+                      campoValor="importe"
+                      formatoValor={moneda}
+                      detalle={(p) => `${cantidad(p.cantidad, p.unidadMedida)} vendidos`}
+                      etiqueta="Importe vendido hoy por producto"
+                    />
+                  ) : (
+                    <Vacio titulo="Aún no hay ventas registradas hoy" />
+                  )}
+                </Panel>
+
+                {/* Vista rápida 2: Lista de productos por acabarse guiada por colores */}
+                <Panel
+                  titulo="Productos por acabarse"
+                  descripcion={`Agotados primero, seguidos de productos con ${numero(datos.stockBajo.umbral)} unidades o menos.`}
+                  acciones={puede('VER_DSS') ? (
+                    <Link to="/decisiones" className="boton boton--secundario boton--chico">
+                      Qué comprar <LuArrowUpRight className="boton__icono" aria-hidden="true" />
+                    </Link>
+                  ) : puede('VER_PRODUCTOS') ? (
+                    <Link to="/productos" className="boton boton--secundario boton--chico">
+                      Ir a Productos
+                    </Link>
+                  ) : null}
+                >
+                  <div className="rep-semaforo" aria-label="Guía de colores de inventario">
+                    <span className="rep-semaforo__pill rep-semaforo__pill--rojo numeros">
+                      <i aria-hidden="true" /> Agotado ({inv?.agotados ?? 0})
+                    </span>
+                    <span className="rep-semaforo__pill rep-semaforo__pill--ambar numeros">
+                      <i aria-hidden="true" /> Por acabarse ({inv?.bajos ?? 0})
+                    </span>
+                    <span className="rep-semaforo__pill rep-semaforo__pill--verde numeros">
+                      <i aria-hidden="true" /> Bien surtido ({saludables})
+                    </span>
+                  </div>
+
+                  {datos.stockBajo.productos.length ? (
+                    <ul className="rep-stock-lista dss-stagger">
+                      {datos.stockBajo.productos.slice(0, 8).map((p) => {
+                        const agotado = p.existencia <= 0;
+                        return (
+                          <li key={p.codigo} className={`rep-stock-item ${agotado ? 'rep-stock-item--rojo' : 'rep-stock-item--ambar'}`}>
+                            <div className="rep-stock-item__izq">
+                              <span className={`rep-stock-item__luz ${agotado ? 'rep-stock-item__luz--rojo' : 'rep-stock-item__luz--ambar'}`} aria-hidden="true" />
+                              <div className="rep-stock-item__texto">
+                                <strong>{capitalizar(p.descripcion)}</strong>
+                                <span className="numeros">Costo por {p.unidadMedida} {moneda(p.precioCompra)}</span>
+                              </div>
+                            </div>
+                            <div className="rep-stock-item__der">
+                              <Insignia tono={agotado ? 'critico' : 'aviso'} icono={false}>
+                                {agotado ? 'Agotado (0)' : `Quedan ${cantidad(p.existencia, p.unidadMedida)}`}
+                              </Insignia>
+                              {puede('CREAR_COMPRAS') && (
+                                <Link to={`/compras/nueva?producto=${p.codigo}`} className="dss-foto-accion dss-foto-accion--oro">
+                                  Pedir
+                                </Link>
+                              )}
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  ) : (
+                    <Vacio titulo="Todo tu inventario está en verde">
+                      Ningún producto está por debajo del umbral de {numero(datos.stockBajo.umbral)} unidades.
+                    </Vacio>
+                  )}
+                  {datos.stockBajo.productos.length > 8 && (
+                    <Boton variante="fantasma" talla="chico" onClick={() => setTabActiva('productos')}>
+                      Ver los {datos.stockBajo.productos.length} productos por surtir
+                    </Boton>
+                  )}
+                </Panel>
+              </div>
+
+              {/* Gráfica de ingresos por día movida debajo de las vistas rápidas */}
               <PanelGrafica
                 titulo={`${metricaSerie === 'ingresos' ? 'Ingresos' : 'Tickets cobrados'} ${ETIQUETA_SERIE[datos.serie.granularidad]}`}
                 descripcion={`${plural(r.ventas, 'venta', 'ventas')} en ${etiquetaPeriodo}`}
@@ -724,7 +743,7 @@ export default function Reportes() {
                       formatoX={formatoSerie}
                       detalleTooltip={(p) => plural(p.ventas, 'venta', 'ventas')}
                       etiqueta={`Ingresos ${ETIQUETA_SERIE[datos.serie.granularidad]}`}
-                      alto={265}
+                      alto={250}
                     />
                   ) : (
                     <GraficaColumnas

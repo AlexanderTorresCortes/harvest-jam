@@ -25,7 +25,7 @@ export async function resumenVentas(q, { desde, hasta }) {
        where v.fecha >= $1::date and v.fecha < $2::date + 1
      ),
      d as (
-       select dv.folio_v, dv.cantidad, dv.precio_unitario, p.precio_c
+       select dv.folio_v, dv.cantidad, coalesce(dv.precio_unitario, p.precio_v) as precio_unitario, p.precio_c
        from detalle_venta dv
        join v on v.folio_v = dv.folio_v
        join producto p on p.codigo = dv.codigo
@@ -72,9 +72,10 @@ export async function serieVentas(q, { desde, hasta }) {
      totales as (
        select date_trunc($3, v.fecha)::date as inicio,
               count(distinct v.folio_v)::int as ventas,
-              sum(dv.cantidad * dv.precio_unitario) as ingresos
+              sum(dv.cantidad * coalesce(dv.precio_unitario, p.precio_v)) as ingresos
        from venta v
        join detalle_venta dv on dv.folio_v = v.folio_v
+       join producto p on p.codigo = dv.codigo
        where v.fecha >= $1::date and v.fecha < $2::date + 1
        group by 1
      )
@@ -137,7 +138,7 @@ export async function stockBajo(q, umbral) {
 
 export async function porCategoria(q, { desde, hasta }) {
   const filas = await q(
-    `select p.categoria, sum(dv.cantidad * dv.precio_unitario) as ingresos
+    `select p.categoria, sum(dv.cantidad * coalesce(dv.precio_unitario, p.precio_v)) as ingresos
      from detalle_venta dv
      join venta v on v.folio_v = dv.folio_v
      join producto p on p.codigo = dv.codigo
@@ -176,7 +177,7 @@ export async function ventasDetalladas(q, { desde, hasta, limite, offset, buscar
               case when pf.id_c is not null then 'fisica' else 'moral' end as tipo_cliente,
               coalesce(e.nombre, 'sin registro') as empleado,
               string_agg(p.descripcion, ', ' order by p.descripcion) as productos,
-              sum(dv.cantidad * dv.precio_unitario) as total
+              sum(dv.cantidad * coalesce(dv.precio_unitario, p.precio_v)) as total
        from venta v
        join detalle_venta dv on dv.folio_v = v.folio_v
        join producto p on p.codigo = dv.codigo

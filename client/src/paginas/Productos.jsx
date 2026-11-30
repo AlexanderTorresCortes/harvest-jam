@@ -18,7 +18,7 @@ import {
   Boton, BotonIcono, Buscador, CabeceraPagina, Campo, Cargando, Insignia, MensajeError, Paginacion, Panel, Vacio,
 } from '../componentes/ui.jsx';
 import {
-  abreviaturaUnidad, capitalizar, cantidad, esFraccionable, moneda, monedaRedonda, nombrePropio, numero, porcentaje,
+  abreviaturaUnidad, capitalizar, cantidad, esFraccionable, fechaCorta, moneda, monedaRedonda, nombrePropio, numero, porcentaje,
 } from '../formato.js';
 import { useApi } from '../hooks.js';
 
@@ -400,24 +400,23 @@ export default function Productos() {
 
   const mapaProductos = useMemo(() => new Map(productos.map((p) => [p.codigo, p])), [productos]);
 
-  // Productos cerca de caducar / con riesgo de merma (vía vida útil del ETL/DSS)
   const porCaducar = useMemo(() => {
-    const recs = dssApi.datos?.evaluacion?.recomendaciones ?? [];
-    if (!recs.length) return [];
-    return [...recs]
-      .filter((r) => r.existencia > 0)
-      .sort((a, b) => Number(b.riesgoMerma) - Number(a.riesgoMerma) || a.vidaUtilDias - b.vidaUtilDias)
-      .slice(0, 5)
-      .map((r) => ({
-        codigo: r.codigo,
-        nombre: capitalizar(r.descripcion),
-        sub: r.riesgoMerma
-          ? `Cobertura ${r.diasCobertura !== null ? (r.diasCobertura < 1 ? '< 1' : Math.round(r.diasCobertura)) : '—'} d > vida útil ${r.vidaUtilDias} d`
-          : `Vida útil ${r.vidaUtilDias} días · stock ${cantidad(r.existencia, r.unidadMedida)}`,
-        badge: r.riesgoMerma ? { texto: 'Merma', tono: 'aviso' } : { texto: `${r.vidaUtilDias} d`, tono: 'info' },
-        raw: mapaProductos.get(r.codigo),
-        motivo: r.riesgoMerma ? 'Promover salida antes de merma' : 'Revisar frescura en anaquel',
-      }));
+    const proximos = new Map();
+    for (const lote of dssApi.datos?.lotesParaRevisar ?? []) {
+      if (lote.diasRestantes < 0 || proximos.has(lote.codigo)) continue;
+      proximos.set(lote.codigo, {
+        codigo: lote.codigo,
+        nombre: capitalizar(lote.descripcion),
+        sub: `Vencimiento estimado ${fechaCorta(lote.fechaEstimada)} · ${cantidad(lote.cantidadEstimada, lote.unidadMedida)}`,
+        badge: lote.diasRestantes === 0
+          ? { texto: 'Hoy', tono: 'critico' }
+          : { texto: `${lote.diasRestantes} d`, tono: 'aviso' },
+        raw: mapaProductos.get(lote.codigo),
+        motivo: 'Revisar frescura del lote',
+      });
+      if (proximos.size === 5) break;
+    }
+    return [...proximos.values()];
   }, [dssApi.datos, mapaProductos]);
 
   const stockCritico = useMemo(() => (

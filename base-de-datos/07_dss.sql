@@ -17,7 +17,7 @@ alter table fruteria.producto
 alter table fruteria.producto_proveedor
     add column if not exists dias_entrega integer check (dias_entrega between 0 and 30);
 
-create schema if not exists etl authorization postgres;
+create schema if not exists etl authorization current_user;
 
 -- ---------------------------------------------------------------------
 -- 1. Tablas de control y trazabilidad del ETL (vista /etl)
@@ -211,6 +211,8 @@ create table if not exists etl.dss_corridas (
     monto_cubierto numeric(12, 2) not null default 0,
     fuera_presupuesto integer not null default 0
 );
+
+alter table etl.dss_corridas add column if not exists supuestos jsonb;
 
 create table if not exists etl.dss_recomendaciones (
     corrida_id bigint not null references etl.dss_corridas (id) on delete cascade,

@@ -1,13 +1,15 @@
 // Consultas SQL para la bitácora ETL y el módulo DSS (esquema etl.*).
 import { num, patronBusqueda } from '../db.js';
 
-export async function listarCorridasEtl(q, limite = 20, { fecha = null } = {}) {
+export async function listarCorridasEtl(q, limite = 20, { fecha = null, soloCargasValidas = false } = {}) {
   const valores = [];
-  let where = '';
+  const condiciones = [];
   if (fecha) {
     valores.push(fecha);
-    where = `where iniciado_en >= $1::date and iniciado_en < $1::date + 1`;
+    condiciones.push('iniciado_en >= $1::date and iniciado_en < $1::date + 1');
   }
+  if (soloCargasValidas) condiciones.push("modo = 'completo' and estado in ('ok', 'con_rechazos')");
+  const where = condiciones.length ? `where ${condiciones.join(' and ')}` : '';
   valores.push(limite);
   const filas = await q(
     `select id,
@@ -126,17 +128,18 @@ export async function resumenCambiosEtl(q, opciones) {
 }
 
 export async function leerResumenProductos(q) {
+  // El ETL aporta la demanda y los parámetros. Las entradas, salidas y cambios
+  // de precio se reflejan al leer el catálogo operativo.
   const filas = await q(
-    `select codigo, descripcion, categoria, unidad_medida,
-            existencia, precio_c, precio_v,
-            stock_minimo, vida_util_dias, dias_entrega, entrega_imputada, proveedor_principal,
-            dias_con_ventas, unidades_vendidas, demanda_diaria, dias_cobertura,
-            rotacion, brecha_minimo, margen_entrega, margen_pct,
-            riesgo_merma, datos_suficientes, ventana_dias,
-            to_char(fecha_corte, 'YYYY-MM-DD') as fecha_corte,
-            to_char(actualizado_en, 'YYYY-MM-DD"T"HH24:MI:SS') as actualizado_en
-     from etl.resumen_producto
-     order by codigo`,
+    `select r.codigo, r.descripcion, r.categoria, r.unidad_medida,
+            p.existencia, p.precio_c, p.precio_v,
+            r.stock_minimo, r.vida_util_dias, r.dias_entrega, r.entrega_imputada, r.proveedor_principal,
+            r.dias_con_ventas, r.unidades_vendidas, r.demanda_diaria, r.ventana_dias,
+            to_char(r.fecha_corte, 'YYYY-MM-DD') as fecha_corte,
+            to_char(r.actualizado_en, 'YYYY-MM-DD"T"HH24:MI:SS') as actualizado_en
+     from etl.resumen_producto r
+     join fruteria.producto p on p.codigo = r.codigo
+     order by r.codigo`,
   );
   return filas.map((f) => ({
     codigo: f.codigo,
@@ -154,17 +157,58 @@ export async function leerResumenProductos(q) {
     diasConVentas: f.dias_con_ventas,
     unidadesVendidas: num(f.unidades_vendidas),
     demandaDiariaBase: num(f.demanda_diaria),
-    demandaDiaria: num(f.demanda_diaria),
-    diasCobertura: num(f.dias_cobertura),
-    rotacion: num(f.rotacion),
-    brechaMinimo: num(f.brecha_minimo),
-    margenEntrega: num(f.margen_entrega),
-    margenPct: num(f.margen_pct),
-    riesgoMerma: f.riesgo_merma,
-    datosSuficientes: f.datos_suficientes,
     ventanaDias: f.ventana_dias,
     fechaCorte: f.fecha_corte,
     actualizadoEn: f.actualizado_en,
+  }));
+}
+
+export async function listarLotesParaRevisar(q) {
+  // La caja registra cantidades por producto. Para estimar el remanente por
+  // lote, se asigna el stock actual a las entradas más recientes primero.
+  const filas = await q(
+    `with lotes as (
+       select p.codigo, r.descripcion, r.unidad_medida, c.folio_c, c.no_lote,
+              c.fecha::date as fecha_compra, r.vida_util_dias,
+              c.fecha::date + r.vida_util_dias as fecha_estimada,
+              dc.cantidad as cantidad_recibida,
+              least(dc.cantidad, p.existencia - coalesce(sum(dc.cantidad) over (
+                partition by dc.codigo order by c.fecha desc, c.folio_c desc
+                rows between unbounded preceding and 1 preceding
+              ), 0)) as cantidad_estimada,
+              coalesce(dc.precio_unitario, p.precio_c) as costo, p.precio_v
+       from fruteria.detalle_compra dc
+       join fruteria.compra c on c.folio_c = dc.folio_c
+       join fruteria.producto p on p.codigo = dc.codigo
+       join etl.resumen_producto r on r.codigo = p.codigo
+       where p.existencia > 0 and c.fecha <= localtimestamp
+     )
+     select codigo, descripcion, unidad_medida, folio_c, no_lote, vida_util_dias,
+            to_char(fecha_compra, 'YYYY-MM-DD') as fecha_compra,
+            to_char(fecha_estimada, 'YYYY-MM-DD') as fecha_estimada,
+            fecha_estimada - current_date as dias_restantes,
+            cantidad_recibida, cantidad_estimada, costo, precio_v,
+            case when fecha_estimada >= current_date and precio_v >= costo
+                 then round(cantidad_estimada * precio_v, 2) end as recuperable
+     from lotes
+     where cantidad_estimada > 0 and fecha_estimada <= current_date + 3
+     order by fecha_estimada, codigo, folio_c`,
+  );
+  return filas.map((f) => ({
+    codigo: f.codigo,
+    descripcion: f.descripcion,
+    unidadMedida: f.unidad_medida,
+    folio: f.folio_c,
+    lote: f.no_lote,
+    vidaUtilDias: f.vida_util_dias,
+    fechaCompra: f.fecha_compra,
+    fechaEstimada: f.fecha_estimada,
+    diasRestantes: f.dias_restantes,
+    cantidadRecibida: num(f.cantidad_recibida),
+    cantidadEstimada: num(f.cantidad_estimada),
+    costo: num(f.costo),
+    precioVenta: num(f.precio_v),
+    recuperable: num(f.recuperable),
   }));
 }
 
@@ -200,14 +244,15 @@ export async function guardarCorridaDss(q, { ejecutadoPor, escenario, evaluacion
        ejecutado_por, version_parametros, escenario, factor_demanda, extra_entrega,
        presupuesto, fecha_corte,
        total_critica, total_alta, total_media, total_baja, total_sobre, total_insuficientes,
-       monto_sugerido, monto_cubierto, fuera_presupuesto
-     ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+       monto_sugerido, monto_cubierto, fuera_presupuesto, supuestos
+     ) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
      returning id, to_char(fecha_hora, 'YYYY-MM-DD"T"HH24:MI:SS') as fecha_hora`,
     [
       ejecutadoPor, parametros.version, escenario, parametros.factorDemanda, parametros.extraEntrega,
       resumen.presupuesto, fechaCorte ?? null,
       resumen.critica, resumen.alta, resumen.media, resumen.baja, resumen.sobreabastecido, resumen.insuficientes,
       resumen.montoSugerido, resumen.montoCubierto, resumen.fueraPresupuesto,
+      JSON.stringify(parametros),
     ],
   );
 
@@ -234,7 +279,7 @@ export async function listarCorridasDss(q, limite = 12) {
             ejecutado_por, version_parametros, escenario,
             factor_demanda, extra_entrega, presupuesto,
             to_char(fecha_corte, 'YYYY-MM-DD') as fecha_corte,
-            total_critica, total_alta, total_media, monto_sugerido, monto_cubierto, fuera_presupuesto
+            total_critica, total_alta, total_media, monto_sugerido, monto_cubierto, fuera_presupuesto, supuestos
      from etl.dss_corridas
      order by id desc
      limit $1`,
@@ -256,6 +301,7 @@ export async function listarCorridasDss(q, limite = 12) {
     montoSugerido: num(f.monto_sugerido),
     montoCubierto: num(f.monto_cubierto),
     fueraPresupuesto: f.fuera_presupuesto,
+    supuestos: f.supuestos,
   }));
 }
 
@@ -266,7 +312,7 @@ export async function obtenerCorridaDss(q, id) {
             factor_demanda, extra_entrega, presupuesto,
             to_char(fecha_corte, 'YYYY-MM-DD') as fecha_corte,
             total_critica, total_alta, total_media, total_baja, total_sobre, total_insuficientes,
-            monto_sugerido, monto_cubierto, fuera_presupuesto
+            monto_sugerido, monto_cubierto, fuera_presupuesto, supuestos
      from etl.dss_corridas
      where id = $1`,
     [id],
@@ -313,6 +359,7 @@ export async function obtenerCorridaDss(q, id) {
     montoSugerido: num(c.monto_sugerido),
     montoCubierto: num(c.monto_cubierto),
     fueraPresupuesto: c.fuera_presupuesto,
+    supuestos: c.supuestos,
     recomendaciones: recs.map((r) => ({
       codigo: r.codigo,
       descripcion: r.descripcion,

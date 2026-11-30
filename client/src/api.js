@@ -62,5 +62,6 @@ export const api = {
   get: (ruta, params, signal) => pedir('GET', ruta, { params, signal }),
   post: (ruta, cuerpo) => pedir('POST', ruta, { cuerpo: cuerpo ?? {} }),
   put: (ruta, cuerpo) => pedir('PUT', ruta, { cuerpo }),
+  patch: (ruta, cuerpo) => pedir('PATCH', ruta, { cuerpo }),
   borrar: (ruta) => pedir('DELETE', ruta),
 };

@@ -113,12 +113,14 @@ export function Insignia({ tono = 'neutro', icono, children, className = '' }) {
 }
 
 export function Panel({ titulo, descripcion, acciones, children, className = '', cuerpoClassName = '', id }) {
+  const idGenerado = useId();
+  const idTitulo = titulo ? `${id ?? idGenerado}-titulo` : undefined;
   return (
-    <section className={`panel glass-card lujo-brillo ${className}`} aria-labelledby={titulo ? `${id ?? titulo}-titulo` : undefined}>
+    <section className={`panel glass-card lujo-brillo ${className}`} aria-labelledby={idTitulo}>
       {(titulo || acciones) && (
         <header className="panel__cabecera">
           <div>
-            {titulo && <h2 id={`${id ?? titulo}-titulo`}>{titulo}</h2>}
+            {titulo && <h2 id={idTitulo}>{titulo}</h2>}
             {descripcion && <p className="panel__descripcion">{descripcion}</p>}
           </div>
           {acciones && <div className="panel__acciones">{acciones}</div>}

@@ -7,14 +7,24 @@ import { useDialogos } from '../componentes/dialogos.jsx';
 import { Boton, BotonIcono, Buscador, CabeceraPagina, Campo, MensajeError, Panel, Vacio } from '../componentes/ui.jsx';
 import { abreviaturaUnidad, capitalizar, cantidad as fmtCantidad, esFraccionable, moneda, nombrePropio } from '../formato.js';
 import { useApi } from '../hooks.js';
-import { Link, useNavegar } from '../router.jsx';
+import { Link, useNavegar, useUbicacion } from '../router.jsx';
 
 const aNumero = (t) => Number(String(t).replace(',', '.'));
+
+const renglonDeProducto = (p) => ({
+  codigo: p.codigo,
+  descripcion: p.descripcion,
+  unidadMedida: p.unidadMedida,
+  existencia: p.existencia,
+  cantidad: '',
+  costo: String(p.precioCompra),
+});
 
 export default function NuevaCompra() {
   const { usuario, puede } = useSesion();
   const { avisar } = useDialogos();
   const navegar = useNavegar();
+  const { search } = useUbicacion();
 
   const proveedoresApi = useApi('/proveedores', { opciones: 1 });
   const productosApi = useApi('/productos');
@@ -41,6 +51,17 @@ export default function NuevaCompra() {
   const surtidos = proveedorApi.datos?.productos ?? [];
 
   const productos = productosApi.datos?.productos ?? [];
+  const codigoSugerido = Number(new URLSearchParams(search).get('producto'));
+  const productoSugerido = productos.find((p) => p.codigo === codigoSugerido);
+
+  useEffect(() => {
+    if (!productoSugerido) return;
+    setRenglones((lista) => lista.some((r) => r.codigo === productoSugerido.codigo)
+      ? lista
+      : [...lista, renglonDeProducto(productoSugerido)]);
+    setEnfocar(productoSugerido.codigo);
+  }, [productoSugerido]);
+
   const coincidencias = useMemo(() => {
     const q = busqueda.trim().toLowerCase();
     if (!q) return [];
@@ -50,14 +71,7 @@ export default function NuevaCompra() {
   const agregar = (codigo) => {
     const p = productos.find((x) => x.codigo === codigo);
     if (!p) return;
-    setRenglones((lista) => (lista.some((r) => r.codigo === codigo) ? lista : [...lista, {
-      codigo: p.codigo,
-      descripcion: p.descripcion,
-      unidadMedida: p.unidadMedida,
-      existencia: p.existencia,
-      cantidad: '',
-      costo: String(p.precioCompra),
-    }]));
+    setRenglones((lista) => lista.some((r) => r.codigo === codigo) ? lista : [...lista, renglonDeProducto(p)]);
     setBusqueda('');
     setEnfocar(codigo);
   };

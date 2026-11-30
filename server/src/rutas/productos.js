@@ -84,6 +84,21 @@ router.put('/:codigo', requiere(P.EDITAR_PRODUCTOS), ruta(async (req, res) => {
   res.json(await productos.obtener(req.consultar, codigo, { conProveedores: true }));
 }));
 
+router.patch('/:codigo/precio-oferta', requiere(P.EDITAR_PRODUCTOS), ruta(async (req, res) => {
+  const codigo = id(req.params.codigo, 'El código');
+  const precioActual = numero(req.body?.precioActual, {
+    campo: 'precioActual', etiqueta: 'El precio actual', requerido: true, mayorQue: 0, max: 999_999.99,
+  });
+  const precioVenta = numero(req.body?.precioVenta, {
+    campo: 'precioVenta', etiqueta: 'El precio de la oferta', requerido: true, mayorQue: 0, max: precioActual,
+  });
+  const aplicado = await req.transaccion((q) => productos.aplicarPrecioOferta(q, codigo, { precioActual, precioVenta }));
+  if (aplicado === null) {
+    throw new HttpError(409, 'El precio o el costo han cambiado. Vuelve a revisar la oferta con los valores actuales.');
+  }
+  res.json({ precioVenta: aplicado });
+}));
+
 router.delete('/:codigo', requiere(P.ELIMINAR_PRODUCTOS), ruta(async (req, res) => {
   const codigo = id(req.params.codigo, 'El código');
   const ok = await req.transaccion((q) => productos.eliminar(q, codigo));

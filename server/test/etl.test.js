@@ -15,6 +15,17 @@ test('L1–L3: normaliza códigos, textos, decimales con coma y fechas mixtas', 
   assert.equal(normalizarFecha('2099-05-01', '2026-11-19').valido, false);
 });
 
+test('CSV: identifica encabezados con espacios o mayúsculas y señala errores de estructura', () => {
+  const encabezado = '  CODIGO , stock_minimo ';
+  const requeridas = ['codigo', 'stock_minimo'];
+  assert.deepEqual(leerCsv(encabezado + '\n\n 05000 ,"12,5"', requeridas), [
+    { _renglon: 3, codigo: ' 05000 ', stock_minimo: '12,5' },
+  ]);
+  assert.throws(() => leerCsv('codigo;stock_minimo\n5000;12', requeridas), /faltan columnas requeridas/i);
+  assert.throws(() => leerCsv(encabezado + '\n5000,12,5', requeridas), /renglón 2/i);
+  assert.throws(() => leerCsv(encabezado + '\n5000,"12,5', requeridas), /comillas sin cerrar/i);
+});
+
 test('CSV parametros: limpia sucios, deduplica por fecha reciente y rechaza inválidos', () => {
   const codigos = new Set([5023, 5027]);
   const res = procesarParametrosCsv(LOTE_PRUEBA_PARAMETROS, codigos, { hoyIso: '2026-11-19' });

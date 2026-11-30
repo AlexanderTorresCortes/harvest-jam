@@ -40,20 +40,28 @@ const ETIQUETA_PRIORIDAD = {
 
 const FRACCIONABLES = new Set(['kilogramo', 'litro']);
 
-function redondearComercial(valor, unidad) {
-  if (!(valor > 0)) return 0;
-  if (FRACCIONABLES.has(unidad)) return Math.ceil(valor * 2) / 2; // múltiplos de 0.5 kg / L
-  return Math.ceil(valor);
-}
-
 const limitar = (v, min = 0, max = 100) => Math.min(Math.max(v, min), max);
 const red = (n, dec = 2) => Math.round(n * 10 ** dec) / 10 ** dec;
+
+export function normalizarPesos(pesosEntrada = {}, defecto = PARAMETROS_DEFECTO.pesos) {
+  const claves = ['urgencia', 'demanda', 'margen', 'brecha'];
+  const crudos = {};
+  let suma = 0;
+  for (const k of claves) {
+    const val = pesosEntrada?.[k];
+    const n = val === undefined || val === null || val === '' ? defecto[k] : Math.max(Number(val) || 0, 0);
+    crudos[k] = Number.isFinite(n) ? n : defecto[k];
+    suma += crudos[k];
+  }
+  if (suma <= 0) return { ...defecto };
+  return Object.fromEntries(claves.map((k) => [k, crudos[k] / suma]));
+}
 
 function construirExplicacion(item, params) {
   const {
     descripcion, existencia, unidadMedida, demandaDiaria, diasCobertura,
     diasEntregaEfectivos, margenEntrega, stockMinimo, vidaUtilDias,
-    diasConVentas, entregaImputada, prioridad, esEmergencia,
+    diasConVentas, entregaImputada, prioridad, etiquetaPrioridad, esEmergencia,
     cantidadSugerida, costoEstimado, limitadaPorVidaUtil, enPresupuesto,
   } = item;
 
@@ -65,7 +73,7 @@ function construirExplicacion(item, params) {
   }
 
   const partes = [
-    `${descripcion}: prioridad ${ETIQUETA_PRIORIDAD[prioridad].toUpperCase()}.`,
+    `${descripcion}: ${etiquetaPrioridad}.`,
     `Existencia ${existencia} ${unidadMedida}, demanda estimada ${demandaDiaria.toFixed(2)} ${unidadMedida}/día (${diasConVentas} días con ventas en ventana de ${params.ventanaDias} días) → cobertura de ${diasCobertura.toFixed(1)} días.`,
     `Plazo de entrega ${diasEntregaEfectivos} día(s)${entregaImputada ? ' (imputado por falta de dato del proveedor)' : ''}, margen de entrega ${margenEntrega >= 0 ? '+' : ''}${margenEntrega.toFixed(1)} días.`,
   ];
@@ -94,6 +102,8 @@ function construirExplicacion(item, params) {
     if (!enPresupuesto) {
       partes.push('Advertencia: queda fuera del presupuesto semanal asignado en este escenario.');
     }
+  } else if (limitadaPorVidaUtil) {
+    partes.push('El tope por vida útil es menor que la cantidad mínima que se puede pedir.');
   } else if (prioridad !== 'sobreabastecido') {
     partes.push('Cobertura suficiente; no requiere compra en este ciclo.');
   }
@@ -140,7 +150,10 @@ export function calcularLiquidacionMerma(p) {
 
   const demanda = Number(p.demandaDiaria || 0);
   const vendibleEnVida = demanda * vidaUtil;
-  const unidadesEnRiesgo = red(Math.max(0, existencia - vendibleEnVida), 3);
+  const excedente = Math.max(0, existencia - vendibleEnVida);
+  const unidadesEnRiesgo = FRACCIONABLES.has(p.unidadMedida)
+    ? red(excedente, 3)
+    : Math.ceil(red(excedente, 6));
   const capitalEnRiesgo = red(unidadesEnRiesgo * precioCosto, 2);
   const recuperacionEstimada = red(unidadesEnRiesgo * precioSugerido, 2);
 
@@ -165,7 +178,7 @@ export function evaluarReabastecimiento(productos, opciones = {}) {
   const params = {
     ...PARAMETROS_DEFECTO,
     ...opciones,
-    pesos: { ...PARAMETROS_DEFECTO.pesos, ...(opciones.pesos ?? {}) },
+    pesos: normalizarPesos(opciones.pesos, PARAMETROS_DEFECTO.pesos),
   };
 
   // Paso 0: calcular indicadores con el factor de demanda y retraso del escenario
@@ -249,13 +262,16 @@ export function evaluarReabastecimiento(productos, opciones = {}) {
     // Paso 5: cantidad sugerida con tope por vida útil (evita merma)
     let cantidadSugerida = 0;
     let limitadaPorVidaUtil = false;
+    const prioridadDeCompra = prioridad === 'critica' || prioridad === 'alta' || prioridad === 'media';
 
-    if (prioridad === 'critica' || prioridad === 'alta' || prioridad === 'media') {
+    if (prioridadDeCompra) {
       const necesaria = p.demandaDiaria * (p.diasEntregaEfectivos + params.coberturaObjetivo) - p.existencia;
       const topeMerma = p.demandaDiaria * p.vidaUtilDias - p.existencia;
-      const bruta = Math.max(0, Math.min(necesaria, Math.max(topeMerma, 0)));
-      if (necesaria > topeMerma && topeMerma >= 0) limitadaPorVidaUtil = true;
-      cantidadSugerida = redondearComercial(bruta, p.unidadMedida);
+      const paso = FRACCIONABLES.has(p.unidadMedida) ? 0.5 : 1;
+      const objetivo = Math.max(0, Math.ceil(necesaria / paso) * paso);
+      const maximo = Math.max(0, Math.floor(red(topeMerma / paso, 8)) * paso);
+      limitadaPorVidaUtil = objetivo > maximo;
+      cantidadSugerida = Math.min(objetivo, maximo);
     }
 
     const costoEstimado = red(cantidadSugerida * Number(p.precioC || 0), 2);
@@ -264,7 +280,9 @@ export function evaluarReabastecimiento(productos, opciones = {}) {
     return {
       ...p,
       prioridad,
-      etiquetaPrioridad: ETIQUETA_PRIORIDAD[prioridad],
+      etiquetaPrioridad: prioridadDeCompra && cantidadSugerida === 0
+        ? (limitadaPorVidaUtil ? 'Revisar vida útil' : 'Monitorear inventario')
+        : ETIQUETA_PRIORIDAD[prioridad],
       esEmergencia,
       puntaje,
       desglose: {
