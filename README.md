@@ -13,7 +13,7 @@ Sistema web de gestión para frutería (Node.js + Express + React + PostgreSQL) 
 1. Mendoza Duran Juan Francisco
 2. Caballero García Nayeli Itzel
 3. Martinez Miguel Jonathan Eliezer
-4. _[Completar nombre]_
+4. Torres Cortés Alexander Jassiel
 5. _[Completar nombre]_
 6. _[Completar nombre]_
 
